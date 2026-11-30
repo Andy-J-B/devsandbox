@@ -57,15 +57,24 @@ docker build \
 
 ```bash
 # Stop devsandbox serve first; restore is an offline operation.
-devsandbox db backup --out /var/backups/devsandbox-$(date +%F).dump
+# The destination directory must be on a writable filesystem. On macOS the
+# system volume is read-only, so a path like /backups cannot be created; use
+# a location such as "$HOME/backups" (or a mounted volume).
+BACKUP_DIR="${BACKUP_DIR:-$HOME/backups}"
+mkdir -p "$BACKUP_DIR"
+devsandbox db backup --out "$BACKUP_DIR/devsandbox-$(date +%F).dump"
 
 # Verify the dump + sidecar before a restore (no database connection needed).
-devsandbox db verify --from /var/backups/devsandbox-2026-11-20.dump
+devsandbox db verify --from "$BACKUP_DIR/devsandbox-2026-11-20.dump"
 
 devsandbox db restore \
-  --from /var/backups/devsandbox-2026-11-20.dump \
+  --from "$BACKUP_DIR/devsandbox-2026-11-20.dump" \
   --yes
 ```
+
+The backup directory must exist or be creatable by the operator. `db backup`
+reports an error instead of a traceback when the destination is read-only or
+otherwise unwritable (for example `/backups` on macOS).
 
 `db verify` is a pre-flight check for runbooks: it checks that the file exists,
 reads the sidecar, and compares the SHA-256 digest and byte size without running
@@ -103,8 +112,8 @@ Use `--json` for machine-readable results.
 ## Tests
 
 - `tests/unit/test_db_backup.py` covers URL parsing, passfile isolation,
-  overwrite refusal, checksum verification, and password scrubbing without a
-  database.
+  overwrite refusal, unwritable destinations, checksum verification, and
+  password scrubbing without a database.
 - `tests/integration/test_db_backup_restore.py` performs a real
   `pg_dump → drop schema → pg_restore` round trip (skipped when PostgreSQL
   client tools are unavailable).

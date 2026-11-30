@@ -237,6 +237,11 @@ def _scrubbed(text_value: str, password: str | None) -> str:
     return scrubbed
 
 
+def _os_error_detail(exc: OSError) -> str:
+    """Describe an ``OSError`` without losing errno or the system message."""
+    return exc.strerror or str(exc) or exc.__class__.__name__
+
+
 _TRANSACTION_TIMEOUT_SET = "SET transaction_timeout = 0;"
 _IDLE_TIMEOUT_SET = "SET idle_in_transaction_session_timeout = 0;"
 
@@ -416,9 +421,12 @@ async def sha256_file(path: str | Path) -> str:
 
     def _digest() -> str:
         digest = hashlib.sha256()
-        with Path(path).open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
+        try:
+            with Path(path).open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError as exc:
+            raise DatabaseBackupError(f"cannot read {path}: {_os_error_detail(exc)}") from exc
         return digest.hexdigest()
 
     return await asyncio.to_thread(_digest)
@@ -466,7 +474,12 @@ async def backup_database(
     output = Path(destination)
     if output.exists() and not overwrite:
         raise ConfigError(f"backup destination already exists: {output}")
-    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigError(
+            f"cannot create backup directory {output.parent}: {_os_error_detail(exc)}"
+        ) from exc
     temporary = output.with_name(f".{output.name}.{secrets.token_hex(8)}.tmp")
     dump = _tool("pg_dump")
 
@@ -501,7 +514,12 @@ async def backup_database(
         bytes=output.stat().st_size,
     )
     sidecar = manifest_path_for(output)
-    sidecar.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    try:
+        sidecar.write_text(manifest.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise DatabaseBackupError(
+            f"cannot write backup manifest {sidecar}: {_os_error_detail(exc)}"
+        ) from exc
     return BackupResult(path=str(output), manifest_path=str(sidecar), manifest=manifest)
 
 
