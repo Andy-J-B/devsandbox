@@ -120,6 +120,40 @@ def test_backup_refuses_to_overwrite_without_flag(tmp_path: Path) -> None:
         asyncio.run(backup_database(URL, destination))
 
 
+def test_backup_unwritable_destination_is_a_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _read_only(_self: Path, *_args: object, **_kwargs: object) -> None:
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(Path, "mkdir", _read_only)
+
+    with pytest.raises(ConfigError, match=r"cannot create backup directory.*Read-only file system"):
+        import asyncio
+
+        asyncio.run(backup_database(URL, tmp_path / "backups" / "backup.dump"))
+
+
+async def test_backup_manifest_write_failure_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fake_run(args: list[str], *, env: dict[str, str], password: str | None = None) -> None:
+        Path(args[args.index("--file") + 1]).write_bytes(b"custom dump")
+
+    async def _revision(_url: str) -> str:
+        return "0007"
+
+    monkeypatch.setattr(backup_module, "_tool", lambda name: f"/fake/{name}")
+    monkeypatch.setattr(backup_module, "_run_tool", _fake_run)
+    monkeypatch.setattr(backup_module, "current_alembic_revision", _revision)
+    monkeypatch.setattr(
+        backup_module, "manifest_path_for", lambda _path: Path("/read-only/manifest.json")
+    )
+
+    with pytest.raises(DatabaseBackupError, match="cannot write backup manifest"):
+        await backup_database(URL, tmp_path / "backup.dump")
+
+
 def test_restore_missing_source_is_rejected(tmp_path: Path) -> None:
     import asyncio
 
