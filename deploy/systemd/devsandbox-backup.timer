@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily DevSandbox PostgreSQL backup
+
+[Timer]
+# Local time on the host.  Adjust the hour to your maintenance window.
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=devsandbox-backup.service
+
+[Install]
+WantedBy=timers.target

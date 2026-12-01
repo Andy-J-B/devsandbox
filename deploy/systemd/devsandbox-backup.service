@@ -1,0 +1,35 @@
+[Unit]
+Description=DevSandbox PostgreSQL backup
+Documentation=https://github.com/devsandbox/devsandbox/blob/main/docs/db.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=devsandbox
+Group=devsandbox
+EnvironmentFile=/etc/devsandbox/devsandbox.env
+ExecStart=/opt/devsandbox/bin/db-backup.sh
+# A large database can take longer than the systemd default of 90 s.
+TimeoutStartSec=1h
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+# The backup user only needs its own dump directory.  If BACKUP_DIR points
+# somewhere else, override ReadWritePaths in a drop-in for this unit.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/backups/devsandbox
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+CapabilityBoundingSet=

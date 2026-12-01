@@ -109,11 +109,175 @@ private temporary directory; host/port/user/database are passed as `PG*`
 variables. Tool error output is redacted before it reaches the CLI or logs.
 Use `--json` for machine-readable results.
 
+## Scheduled backups and restore rehearsals
+
+The backup commands remain offline operator tools. Two thin wrappers under
+`deploy/backup/` turn them into a scheduled, verified workflow:
+
+- `db-backup.sh` writes `devsandbox-<UTC timestamp>.dump`, immediately verifies
+  it with `db verify --require-manifest`, optionally ships the dump **and** its
+  `.json` sidecar off-host with `rsync`, then prunes local dumps older than
+  `BACKUP_RETENTION_DAYS`.
+- `db-restore-rehearsal.sh` verifies a dump and restores it into a scratch
+  database. It refuses the production database and any scratch name that does
+  not end with `_restore_test` (override with `REHEARSAL_DB_SUFFIX`).
+
+### systemd timer (recommended)
+
+```bash
+sudo install -d -o devsandbox -g devsandbox -m 0750 /opt/devsandbox/bin
+sudo install -o devsandbox -g devsandbox -m 0750 \
+  deploy/backup/db-backup.sh /opt/devsandbox/bin/db-backup.sh
+sudo install -o devsandbox -g devsandbox -m 0750 \
+  deploy/backup/db-restore-rehearsal.sh /opt/devsandbox/bin/db-restore-rehearsal.sh
+sudo install -d -o devsandbox -g devsandbox -m 0700 /var/backups/devsandbox
+
+sudo install -m 0644 deploy/systemd/devsandbox-backup.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/devsandbox-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now devsandbox-backup.timer
+
+systemctl list-timers devsandbox-backup.timer
+sudo systemctl start devsandbox-backup.service   # run one now
+journalctl -u devsandbox-backup.service
+```
+
+The shipped timer runs daily at 02:30 local time with a randomized delay and
+`Persistent=true`, so a missed run starts after the host comes back. Adjust
+`OnCalendar` in the unit for your maintenance window. The service runs as the
+`devsandbox` user with the normal `/etc/devsandbox/devsandbox.env`, so it uses
+the same database settings as the orchestrator. Configure the wrapper in that
+file:
+
+```bash
+# Backup wrapper settings; no DEVSANDBOX_ prefix on purpose.
+BACKUP_DIR=/var/backups/devsandbox
+BACKUP_RETENTION_DAYS=14
+# Ship both files together; the trailing slash matters.
+BACKUP_REMOTE=backup@backup-host:/srv/devsandbox/
+```
+
+`BACKUP_REMOTE` is optional. If you set it, install `rsync` and give the
+service user the SSH key/known-hosts entry it needs. A remote copy failure
+fails the unit (the verified local dump remains in place), so it is visible in
+`systemctl status`/`journalctl` instead of silently shipping nothing.
+
+`devsandbox-backup.service` uses `ProtectSystem=strict` and only allows writes
+to `/var/backups/devsandbox`. If you change `BACKUP_DIR`, add a drop-in:
+
+```ini
+# /etc/systemd/system/devsandbox-backup.service.d/backup-dir.conf
+[Service]
+ReadWritePaths=/mnt/backups/devsandbox
+```
+
+### cron alternative
+
+The timer is preferred because systemd handles locking, logging, and missed
+runs. If you use cron, trigger the same unit (this keeps the environment and
+permissions identical):
+
+```cron
+30 2 * * * root systemctl start devsandbox-backup.service
+```
+
+Or call the wrapper directly; wrap it in `flock` so two runs cannot overlap and
+make sure the `devsandbox` user can read the environment file:
+
+```cron
+30 2 * * * devsandbox flock -n /var/lib/devsandbox/backup.lock \
+  /opt/devsandbox/bin/db-backup.sh >>/var/log/devsandbox-backup.log 2>&1
+```
+
+The wrapper fails closed when it cannot find `DEVSANDBOX_DATABASE_URL`, so a
+cron job cannot silently back up the CLI's local-development default database.
+Point `BACKUP_ENV_FILE` at an env file the backup user can read, or trigger the
+systemd unit instead.
+
+### Ship the sidecar off-host
+
+Copy the `.dump` and the `.dump.json` sidecar together. The sidecar is the
+manifest: creation time, non-secret database coordinates, Alembic revision,
+SHA-256 digest, and byte size. A dump without its sidecar cannot be checked by
+`db verify --require-manifest` or `db restore --require-manifest`.
+
+After any manual copy, verify on the destination host:
+
+```bash
+devsandbox db verify \
+  --from /backups/devsandbox-YYYYMMDDTHHMMSSZ.dump \
+  --require-manifest
+```
+
+Local retention is not a backup policy by itself. Keep several off-host
+generations (versioned/immutable storage is preferable), and apply retention
+there too; `BACKUP_RETENTION_DAYS` only prunes the local directory.
+
+### Rehearse restores
+
+An untested backup is not a backup. Periodically restore a real dump into a
+scratch database:
+
+```bash
+# One-time: create the scratch database, e.g. with createdb.
+createdb -h localhost -U devsandbox devsandbox_restore_test
+
+devsandbox db verify --from /backups/devsandbox-YYYYMMDDTHHMMSSZ.dump --require-manifest
+
+DEVSANDBOX_DATABASE_URL=postgresql+asyncpg://devsandbox:...@localhost:5432/devsandbox \
+  deploy/backup/db-restore-rehearsal.sh \
+  --from /backups/devsandbox-YYYYMMDDTHHMMSSZ.dump \
+  --scratch-url postgresql+asyncpg://devsandbox:...@localhost:5432/devsandbox_restore_test
+```
+
+The role that creates the scratch database needs `CREATEDB`, or an administrator
+can create it once and leave it in place; the normal application role usually
+cannot. The restore itself only needs connect/create privileges inside that
+scratch database.
+
+The rehearsal script refuses to run when the scratch database name matches
+`DEVSANDBOX_DATABASE_URL` or does not end with `_restore_test`. It still uses
+the normal `db restore --clean` path inside that database, so do not point it
+at anything you need to keep.
+
+A rehearsal can run while `devsandbox serve` is up because it targets a
+separate database. A **production** restore is different: stop the service
+first, then run:
+
+```bash
+sudo systemctl stop devsandbox
+devsandbox db restore --from /backups/devsandbox-YYYYMMDDTHHMMSSZ.dump \
+  --require-manifest --yes
+sudo systemctl start devsandbox
+```
+
+### Legacy dumps without a sidecar
+
+The strict policy is to require the sidecar everywhere: `db backup` always
+writes one, and `db verify`/`db restore` accept `--require-manifest` to reject
+anything without it. Without a sidecar, restore proceeds without a checksum
+check, so treat such a file as untrusted input.
+
+If you must accept a legacy dump:
+
+1. Quarantine it; do not drop it into the scheduled backup directory.
+2. Obtain its SHA-256 out-of-band (from the host that produced it) and compare
+   it locally with `sha256sum`.
+3. Inspect it with `pg_restore --list` before restoring.
+4. Restore manually into a scratch database first; never wire a manifest-less
+   dump into an automatic restore job.
+
+A checksum mismatch is always an error. `db restore --force` skips the
+comparison for a known-good dump whose sidecar was regenerated, not for
+unverified files.
+
 ## Tests
 
 - `tests/unit/test_db_backup.py` covers URL parsing, passfile isolation,
   overwrite refusal, unwritable destinations, checksum verification, and
   password scrubbing without a database.
+- `tests/unit/test_backup_assets.py` checks the systemd timer/service, wrapper
+  scripts, env example, and runbook documentation stay wired together.
 - `tests/integration/test_db_backup_restore.py` performs a real
   `pg_dump → drop schema → pg_restore` round trip (skipped when PostgreSQL
   client tools are unavailable).

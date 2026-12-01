@@ -255,6 +255,12 @@ policy:
   `SupplementaryGroups=docker` with the service user's own socket path/UID
   settings described in Option A.
 
+  Database backups ship as a separate one-shot unit and timer
+  (`deploy/systemd/devsandbox-backup.{service,timer}`); install them with the
+  wrapper in `deploy/backup/` and follow
+  [db.md](db.md#scheduled-backups-and-restore-rehearsals). Backups are not part
+  of `devsandbox serve`.
+
 **Startup migrations are on by default.** `devsandbox serve` applies the
 Alembic chain packaged inside the installed module *before* the API binds or the
 engine starts. The upgrade takes a PostgreSQL advisory lock, so a rolling
@@ -404,8 +410,11 @@ authentication failures never consume a bucket.
       contain `Authorization`.
 - [ ] Expensive-endpoint rate limiting is verified (`429` + `Retry-After`). If
       the API runs multiple processes, ingress rate limiting is configured too.
-- [ ] Backups cover the database and the per-project bare mirrors under
-      `<data_root>/repos`.
+- [ ] Database backups are scheduled (systemd timer or cron), verified with
+      `--require-manifest`, shipped off-host together with their `.json`
+      sidecars, and a restore rehearsal has succeeded recently. Per-project
+      bare mirrors under `<data_root>/repos` are covered too. See
+      [db.md](db.md#scheduled-backups-and-restore-rehearsals).
 - [ ] You have run `scripts/check-all.sh` and the drills in
       [drills.md](drills.md) on the deployment host.
 
