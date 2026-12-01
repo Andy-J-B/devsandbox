@@ -413,13 +413,23 @@ def serve(
     from pydantic import SecretStr
 
     from ..api.server import run
+    from ..api.tokens import tokens_from_settings
+    from ..common.errors import ConfigError
 
     settings = get_settings()
     if token:
         settings = settings.model_copy(update={"api_token": SecretStr(token)})
-    if settings.effective_api_token is None:
+    # A token file or additional_tokens is enough; the primary environment
+    # variable is not required when rotation is driven by `api.token_file`.
+    try:
+        configured_tokens = tokens_from_settings(settings)
+    except ConfigError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if not configured_tokens:
         typer.secho(
-            "DEVSANDBOX_API_TOKEN (or --token) is required before serving the API.",
+            "DEVSANDBOX_API_TOKEN (or api.token / api.token_file) is required "
+            "before serving the API.",
             fg="red",
             err=True,
         )
