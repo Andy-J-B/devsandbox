@@ -206,6 +206,63 @@ def test_systemd_unit_runs_serve_and_stops_gracefully() -> None:
     assert "User=devsandbox" in text
 
 
+def test_systemd_unit_hardens_the_control_plane() -> None:
+    text = _SYSTEMD_UNIT.read_text(encoding="utf-8")
+
+    # The unit may write only the data root; everything else is read-only.
+    assert "ProtectSystem=strict" in text
+    assert "ReadWritePaths=/var/lib/devsandbox" in text
+    assert "StateDirectory=devsandbox" in text
+    assert "StateDirectoryMode=0750" in text
+    # An unprivileged service needs no capabilities, and the daemon socket is
+    # reached over AF_UNIX (or AF_INET for the proxy).
+    assert "\nCapabilityBoundingSet=\n" in text
+    assert "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK" in text
+    # Core dumps could contain prompts, tokens, or repository contents.
+    assert "LimitCORE=0" in text
+    assert "Environment=PYTHONUNBUFFERED=1" in text
+    for directive in (
+        "ProtectClock=yes",
+        "ProtectHostname=yes",
+        "ProtectKernelLogs=yes",
+        "ProtectControlGroups=yes",
+        "RestrictNamespaces=yes",
+    ):
+        assert directive in text
+
+
+def test_deployment_docs_cover_systemd_host_checks() -> None:
+    normalized = " ".join(_DEPLOYMENT.read_text(encoding="utf-8").split())
+
+    assert "systemd host checklist" in normalized
+    assert "getent group docker" in normalized
+    assert "StateDirectory=devsandbox" in normalized
+    assert "root:root 0600" in normalized
+    assert "pg_isready" in normalized
+    assert "sudo docker pull" in normalized
+    assert "rootless.conf" in normalized
+    assert "socket-proxy.conf" in normalized
+    assert "systemd-analyze security devsandbox.service" in normalized
+
+
+def test_images_doc_explains_private_registry_prepull() -> None:
+    images_doc = _ROOT / "docs" / "images.md"
+    normalized = " ".join(images_doc.read_text(encoding="utf-8").split())
+
+    assert "Private registries and pre-pulling" in normalized
+    assert "does not read `~/.docker/config.json`" in normalized
+    assert "sudo docker pull" in normalized
+    assert "deployment.md#systemd-host-checklist" in normalized
+
+
+def test_systemd_env_example_documents_data_root_and_private_images() -> None:
+    text = _SYSTEMD_ENV.read_text(encoding="utf-8")
+
+    assert "StateDirectory=" in text
+    assert "DEVSANDBOX_SECURITY__SECRET_DIR" in text
+    assert "pre-pulled" in text
+
+
 def test_systemd_env_example_has_no_committed_secret() -> None:
     text = _SYSTEMD_ENV.read_text(encoding="utf-8")
 

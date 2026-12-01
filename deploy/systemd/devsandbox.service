@@ -3,6 +3,10 @@ Description=DevSandbox orchestrator (API + execution engine)
 Documentation=https://github.com/devsandbox/devsandbox/blob/main/docs/deployment.md
 After=network-online.target docker.service
 Wants=network-online.target
+# Rootful Docker on the same host.  For rootless Docker or the TCP socket
+# proxy, install the matching drop-in from docs/deployment.md instead of
+# editing this file: those deployments must drop this requirement and the
+# docker supplementary group.
 Requires=docker.service
 
 [Service]
@@ -11,10 +15,17 @@ User=devsandbox
 Group=devsandbox
 # The orchestrator talks to the host Docker daemon.  The user must be in the
 # socket's group (normally "docker"); remove this line if you use a rootless
-# daemon socket owned by the service user.
+# daemon socket owned by the service user or a TCP socket proxy.
 SupplementaryGroups=docker
 EnvironmentFile=/etc/devsandbox/devsandbox.env
+# Keep journald output in order; Python buffers stdout when it is not a TTY.
+Environment=PYTHONUNBUFFERED=1
 WorkingDirectory=/var/lib/devsandbox
+# Create the default data root with the service ownership.  If
+# DEVSANDBOX_DATA_ROOT points elsewhere, override StateDirectory= and
+# ReadWritePaths= in a drop-in (see docs/deployment.md).
+StateDirectory=devsandbox
+StateDirectoryMode=0750
 # Startup migrations run inside `serve` before the API binds.  Set
 # DEVSANDBOX_MIGRATIONS__AUTO_UPGRADE=false in the env file to run them as a
 # separate deployment step instead.
@@ -29,21 +40,32 @@ RestartSec=5s
 KillSignal=SIGTERM
 TimeoutStopSec=120s
 UMask=0077
+# Do not write core dumps that may contain prompts, tokens, or repository data.
+LimitCORE=0
 
 # Hardening for the control-plane process.  It still needs write access to the
 # data root and the Docker socket; those are the deliberate exceptions.
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=/var/lib/devsandbox
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
+RestrictNamespaces=yes
 LockPersonality=yes
 SystemCallArchitectures=native
+# The service runs unprivileged and never needs capabilities.
+CapabilityBoundingSet=
+# Docker uses AF_UNIX (socket) or AF_INET/AF_INET6 (TCP proxy); PostgreSQL and
+# DNS use AF_INET/AF_INET6/AF_UNIX, and glibc may use AF_NETLINK for interfaces.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

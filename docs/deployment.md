@@ -275,6 +275,143 @@ Operators who run migrations as a separate deploy step can set
 Downgrades remain an explicit offline operation (`devsandbox db downgrade`) and
 never run at startup.
 
+### systemd host checklist
+
+The shipped unit assumes a rootful Docker daemon on the same host, the default
+data root, and a `docker` group. Check these before enabling it; each mismatch
+is a startup failure rather than a silent downgrade.
+
+**Service user and Docker group.** The unit runs as `devsandbox:devsandbox` and
+adds the `docker` supplementary group. Create the user without a login shell
+and confirm the group exists:
+
+```bash
+sudo useradd --system --create-home --home-dir /opt/devsandbox \
+  --shell /usr/sbin/nologin devsandbox
+getent group docker
+```
+
+`SupplementaryGroups=docker` fails if the group is missing. Use the rootless or
+socket-proxy drop-in below instead of creating a dummy group.
+
+**Data root.** `StateDirectory=devsandbox` creates `/var/lib/devsandbox` with
+mode `0750` and the service ownership. If `DEVSANDBOX_DATA_ROOT` is somewhere
+else, align the unit as well as the environment:
+
+```ini
+# /etc/systemd/system/devsandbox.service.d/data-root.conf
+[Service]
+StateDirectory=
+WorkingDirectory=/srv/devsandbox
+ReadWritePaths=/srv/devsandbox
+```
+
+The service is confined with `ProtectSystem=strict`, so every writable path must
+be listed. That includes `security.secret_dir` if you move it outside the data
+root. Keep it under the data root unless you have a specific reason not to.
+
+**Environment and token files.** `/etc/devsandbox/devsandbox.env` may be
+`root:root 0600`: systemd reads it as PID 1 before dropping privileges. The
+token file named by `api.token_file` is different — the running service reads it
+on `SIGHUP`, so it must be readable by `devsandbox` (and writable only by the
+operator):
+
+```bash
+sudo install -d -m 0750 /etc/devsandbox
+sudo install -m 0600 -o root -g root \
+  deploy/systemd/devsandbox.env.example /etc/devsandbox/devsandbox.env
+sudo install -m 0600 -o devsandbox -g devsandbox /dev/null \
+  /etc/devsandbox/api-tokens
+```
+
+If you use cron instead of the backup unit, the cron user must be able to read
+the environment file; see [db.md](db.md#cron-alternative).
+
+**PostgreSQL.** The unit orders after `network-online.target` but does not
+require a local `postgresql.service`, because the database may be remote.
+`devsandbox serve` applies migrations before binding the API; if PostgreSQL is
+unreachable the process exits and systemd retries every five seconds. Verify
+reachability from the service host first:
+
+```bash
+pg_isready -h 127.0.0.1 -p 5432
+# or, for a remote database, test the exact URL from the env file:
+sudo -u devsandbox env $(grep '^DEVSANDBOX_DATABASE_URL=' \
+  /etc/devsandbox/devsandbox.env) /opt/devsandbox/.venv/bin/devsandbox db current
+```
+
+**Private registry images.** `DockerSandboxManager` pulls a missing image with
+an anonymous Docker API request; it does not read `~/.docker/config.json` or a
+credential helper. Pre-pull private images into the daemon (the image is then
+visible to every local user) before starting the service:
+
+```bash
+sudo docker pull registry.example/devsandbox/agent@sha256:<digest>
+sudo docker pull registry.example/devsandbox/validator@sha256:<digest>
+# allowlist mode only:
+sudo docker pull registry.example/devsandbox/egress-proxy@sha256:<digest>
+```
+
+Then set the same digest references in the environment file and enable
+`security.require_pinned_images=true`. If you rotate images, pre-pull the new
+digest before restarting; otherwise the first attempt fails closed with a pull
+error instead of running an unexpected tag.
+
+**Rootless Docker or the socket proxy.** Both replace the rootful daemon and
+the `docker` group. Install a drop-in rather than editing the packaged unit.
+
+Rootless Docker (the socket belongs to the service user; enable lingering so
+`/run/user/<uid>` exists at boot):
+
+```bash
+sudo loginctl enable-linger devsandbox
+```
+
+```ini
+# /etc/systemd/system/devsandbox.service.d/rootless.conf
+[Unit]
+Requires=
+After=
+[Service]
+SupplementaryGroups=
+Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
+```
+
+Use the service user's real UID, and make sure that user owns the rootless
+daemon. A rootless daemon run by a different user needs the socket proxy or a
+matching service account.
+
+Socket proxy over loopback:
+
+```ini
+# /etc/systemd/system/devsandbox.service.d/socket-proxy.conf
+[Unit]
+Requires=
+After=
+[Service]
+SupplementaryGroups=
+Environment=DOCKER_HOST=tcp://127.0.0.1:23750
+```
+
+If the proxy is on another host, also set `DOCKER_TLS_VERIFY=1` and
+`DOCKER_CERT_PATH` in the drop-in, and keep the certificate directory readable
+by `devsandbox`. See [Option B](#3-option-b--constrained-docker-socket-proxy).
+
+**Verify the unit.** After installing the environment file and any drop-in:
+
+```bash
+sudo systemctl daemon-reload
+systemd-analyze security devsandbox.service
+sudo systemctl enable --now devsandbox
+sudo journalctl -u devsandbox -f
+```
+
+`systemd-analyze security` still reports the Docker socket as an exposure; that
+is expected for an orchestrator. The remaining hardening (read-only system,
+dropped capabilities, no core dumps, restricted address families) should be in
+place, and `systemctl reload devsandbox` should rotate tokens without dropping
+the engine or in-flight requests.
+
 ## 6. API exposure, TLS, and token rotation
 
 The API binds to `127.0.0.1` by default. That is the recommended deployment:
