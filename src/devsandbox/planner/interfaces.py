@@ -16,6 +16,8 @@ PlannerName = str
 class Planner(Protocol):
     """Protocol implemented by every task planner."""
 
+    name: PlannerName
+
     async def generate_plan(
         self, spec: ProjectSpec, profile: RepoProfile, ctx: ProjectContext
     ) -> ProposedPlan: ...

@@ -16,6 +16,7 @@ Modules:
 - `src/devsandbox/planner/service.py` — plan lifecycle (`create`, `approve`, `edit`,
   `reject`, `replan`, `plan_diff`)
 - `src/devsandbox/planner/render.py` — Markdown / JSON presentation
+- `src/devsandbox/planner/evaluation.py` — offline LLM-vs-template evaluation suite
 
 `planner/types.py` and `planner/interfaces.py` keep the original plan-01 import
 paths working (`TaskDraft`, `validate_graph`, `Planner`).
@@ -119,6 +120,47 @@ await service.approve_plan(plan.id, approver="alice")
 The service flushes but does not commit; callers own the transaction boundary
 (see `db.session.unit_of_work`).
 
+## Evaluation suite
+
+`planner/evaluation.py` compares any two `Planner` implementations on real
+fixture repos without touching the database or a sandbox. A case is a spec
+(pointing at a local Git repo) plus the analyzed `RepoProfile` and
+`ProjectContext`. Each plan is normalised with the same defaults and policy
+clamps as the service, validated, and scored on explainable dimensions:
+
+| Metric | Meaning |
+| --- | --- |
+| `valid` | no graph validation errors after normalisation |
+| `goal_coverage` | average token recall of each spec goal in the closest task |
+| `required_check_coverage` | share of tasks with at least one required check |
+| `detected_test_coverage` | share of analyzer-detected test commands used as required checks |
+| `repo_grounding` | share of tasks mentioning repo files, languages, frameworks, or commands |
+| `has_verification` | a final verification task exists |
+| `score` | 45/20/15/10/10 weighted composite minus up to five warning points; invalid plans score 0 |
+
+```python
+from devsandbox.planner.evaluation import EvalCase, run_evaluation
+
+report = await run_evaluation(cases, [TemplatePlanner(), llm_planner], policy=policy)
+print(report.summaries)
+```
+
+`load_eval_cases(directory)` loads `*.yaml` specs whose `repo.path` is a local
+Git repository. The `plan-eval` CLI command runs the suite offline:
+
+```bash
+devsandbox plan-eval path/to/eval-cases --markdown
+devsandbox plan-eval path/to/eval-cases --llm --out eval.json
+```
+
+Relative `repo.path` values resolve against the case file, so a case directory
+can live next to the repos it evaluates.
+
+`--llm` uses `agent.default_model`/`base_url`/`secret_ref` (overridable with
+`--model`, `--base-url`, `--secret-ref`). LLM failures fall back to the template
+planner and are reported with `fallback=true`, so a flaky model cannot hide
+behind a passing graph.
+
 ## Configuration
 
 New `planner` settings (all `DEVSANDBOX_PLANNER__*` overridable):
@@ -150,6 +192,7 @@ pytest tests/unit/test_validate_graph.py \
        tests/unit/test_planner_template.py \
        tests/unit/test_planner_llm.py \
        tests/unit/test_planner_render.py \
+       tests/unit/test_planner_evaluation.py \
        tests/integration/test_planner_service.py -q
 ```
 

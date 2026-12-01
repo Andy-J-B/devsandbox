@@ -19,7 +19,9 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from ..common.errors import DevSandboxError, SpecError
+from ..agents.secrets import SecretProvider
+from ..common.errors import ConfigError, DevSandboxError, SpecError
+from ..config.policy import SecurityPolicy
 from ..config.settings import get_settings
 from ..db.backup import (
     backup_database,
@@ -27,6 +29,15 @@ from ..db.backup import (
     sanitize_database_url,
     verify_backup,
 )
+from ..planner.evaluation import (
+    EvaluationReport,
+    load_eval_cases,
+    render_evaluation_markdown,
+    run_evaluation,
+)
+from ..planner.interfaces import Planner
+from ..planner.llm import LLMPlanner, OpenAICompatibleClient
+from ..planner.templates import TemplatePlanner
 from ..spec.models import load_spec
 from .client import ApiClient, CliError, open_client
 
@@ -950,6 +961,102 @@ def validate_spec(
             ],
         )
     )
+
+
+@app.command("plan-eval")
+def plan_eval(
+    ctx: typer.Context,
+    cases: Path = typer.Argument(
+        ...,
+        exists=True,
+        file_okay=False,
+        readable=True,
+        help="Directory of local-repo spec YAML files used as evaluation cases.",
+    ),
+    include_llm: bool = typer.Option(
+        False, "--llm", help="Also run the configured LLM planner and compare it."
+    ),
+    model: str | None = typer.Option(None, "--model", help="Override agent.default_model."),
+    base_url: str | None = typer.Option(
+        None, "--base-url", help="Override agent.base_url for the LLM planner."
+    ),
+    secret_ref: str | None = typer.Option(
+        None, "--secret-ref", help="Secret name, file, or env var holding the provider key."
+    ),
+    max_repairs: int = typer.Option(2, "--max-repairs", min=0, max=10),
+    markdown: bool = typer.Option(False, "--markdown", help="Print a Markdown report."),
+    out: Path | None = typer.Option(None, "--out", help="Write the report to this file."),
+) -> None:
+    """Compare template and LLM plans on local fixture repos (offline harness)."""
+    state = _state(ctx)
+    settings = get_settings()
+    policy = SecurityPolicy(settings)
+
+    async def _run() -> EvaluationReport:
+        eval_cases = await load_eval_cases(cases)
+        planners: list[Planner] = [TemplatePlanner()]
+        client: OpenAICompatibleClient | None = None
+        if include_llm:
+            resolved_model = model or settings.agent.default_model
+            resolved_url = base_url or settings.agent.base_url
+            if not resolved_model or not resolved_url:
+                raise ConfigError(
+                    "--llm needs a model and base URL: set DEVSANDBOX_AGENT__DEFAULT_MODEL "
+                    "and DEVSANDBOX_AGENT__BASE_URL, or pass --model/--base-url"
+                )
+            resolved_secret = secret_ref or settings.agent.secret_ref
+            api_key = (
+                SecretProvider(settings).resolve(resolved_secret)
+                if resolved_secret is not None
+                else None
+            )
+            client = OpenAICompatibleClient(
+                base_url=resolved_url,
+                model=resolved_model,
+                api_key=api_key,
+            )
+            planners.append(
+                LLMPlanner(
+                    client,
+                    model=resolved_model,
+                    fallback=TemplatePlanner(),
+                    policy=policy,
+                    planner_config=settings.planner,
+                    max_repairs=max_repairs,
+                )
+            )
+        try:
+            return await run_evaluation(
+                eval_cases,
+                planners,
+                suite=cases.name,
+                settings=settings,
+                policy=policy,
+            )
+        finally:
+            if client is not None:
+                await client.aclose()
+
+    try:
+        report = asyncio.run(_run())
+    except (CliError, ConfigError, DevSandboxError, ValueError) as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+
+    rendered = (
+        render_evaluation_markdown(report)
+        if markdown
+        else json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True, default=str)
+    )
+    if out is not None:
+        out.write_text(rendered, encoding="utf-8")
+        if not state.json_output:
+            typer.echo(f"wrote evaluation report to {out}")
+        return
+    if state.json_output and not markdown:
+        _emit_json(report.model_dump(mode="json"))
+    else:
+        typer.echo(rendered)
 
 
 @app.command()

@@ -43,6 +43,7 @@ request logs (structured logging writes to stderr).
 | `devsandbox storage` | Data-root disk usage by category (workspaces, logs, validation, repos, …) and filesystem free space. |
 | `devsandbox gc [--dry-run]` | Expire stale workspaces, logs, and validation scratch using `storage.*` retention policy. |
 | `devsandbox validate-spec SPEC` | Offline validation via the plan-01 loader; no DB/Docker needed. |
+| `devsandbox plan-eval DIR [--llm] [--markdown]` | Offline planner evaluation on local spec/repo cases; no DB/Docker needed. |
 | `devsandbox retry TASK [--reset-budget]` | Re-open a `BLOCKED` task (audited). `FAILED` tasks require a replan. |
 | `devsandbox cancel-task TASK` | Cancel one queued/running task and abort its in-flight attempt. |
 | `devsandbox pause-task TASK` / `resume-task TASK` | Reversibly hold/release one queued task. Active attempts are not pausable; cancel or pause the project instead. |

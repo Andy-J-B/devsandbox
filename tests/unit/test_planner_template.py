@@ -98,6 +98,15 @@ async def test_template_plan_falls_back_to_repo_sanity_check() -> None:
     assert plan.tasks[0].checks[0].required
 
 
+async def test_template_plan_adds_required_check_when_detected_commands_are_optional() -> None:
+    planner = TemplatePlanner()
+    spec = make_spec(goals=["One goal"], commands=[])
+    profile = RepoProfile(name="build-only", build_commands=["python -m build"])
+    plan = await planner.generate_plan(spec, profile, _ctx())
+    assert any(check.name == "build" and not check.required for check in plan.tasks[0].checks)
+    assert any(check.name == "repo-sanity" and check.required for check in plan.tasks[0].checks)
+
+
 async def test_template_plan_with_no_goals() -> None:
     planner = TemplatePlanner()
     spec = make_spec(goals=[], requirements=["Do the thing"])

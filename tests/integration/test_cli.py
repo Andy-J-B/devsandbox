@@ -81,6 +81,7 @@ def test_help_lists_commands(cli_settings) -> None:
         "events",
         "report",
         "validate-spec",
+        "plan-eval",
         "cancel-task",
         "pause-task",
         "resume-task",
@@ -88,6 +89,30 @@ def test_help_lists_commands(cli_settings) -> None:
         "gc",
     ):
         assert command in result.stdout
+
+
+def test_plan_eval_runs_template_planner_on_local_fixtures(cli_settings, tmp_path) -> None:
+    from tests.context_helpers import build_fixture_repo
+
+    fixture = build_fixture_repo(tmp_path, "python-pytest")
+    case_dir = tmp_path / "cases"
+    case_dir.mkdir()
+    (case_dir / "python.yaml").write_text(
+        spec_yaml(name="eval-python", repo_path=str(fixture.source)),
+        encoding="utf-8",
+    )
+
+    result = _invoke("--json", "plan-eval", str(case_dir))
+
+    assert result.exit_code == 0, result.stdout
+    report = _json(result)
+    assert report["suite"] == "cases"
+    assert report["summaries"][0]["planner"] == "template"
+    assert report["cases"][0]["planners"]["template"]["valid"] is True
+
+    markdown = _invoke("plan-eval", str(case_dir), "--markdown")
+    assert markdown.exit_code == 0, markdown.stdout
+    assert "# Planner evaluation: cases" in markdown.stdout
 
 
 def test_db_commands_are_documented_and_restore_requires_confirmation(

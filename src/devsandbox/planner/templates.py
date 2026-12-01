@@ -80,6 +80,10 @@ def project_checks_for(spec: ProjectSpec, profile: RepoProfile) -> list[CheckSpe
         )
     if not checks:
         checks.append(_sanity_check(spec))
+    elif not any(check.required for check in checks):
+        # Detected build/lint commands can be optional; validation still needs
+        # one required check so a task cannot pass with an empty check set.
+        checks.append(_sanity_check(spec))
     return checks
 
 
