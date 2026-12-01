@@ -105,6 +105,26 @@ export DEVSANDBOX_SECURITY__REQUIRE_PINNED_IMAGES=true
    A stale tag reference now fails closed instead of pulling whatever the tag
    points to.
 
+### Private registries and pre-pulling
+
+The orchestrator pulls a missing image through the Docker API without registry
+credentials; it does not read `~/.docker/config.json`, `DOCKER_CONFIG`, or a
+credential helper. For a private registry, pre-pull the pinned images into the
+same daemon before starting the service:
+
+```bash
+sudo docker pull registry.example/devsandbox/agent@sha256:<digest>
+sudo docker pull registry.example/devsandbox/validator@sha256:<digest>
+sudo docker pull registry.example/devsandbox/egress-proxy@sha256:<digest>
+```
+
+The images are then local, so `DockerSandboxManager` finds them with
+`images.get` and never contacts the registry. Pre-pull a new digest before
+restarting with the new reference; otherwise the first attempt fails closed
+with a pull error. See
+[deployment.md](deployment.md#systemd-host-checklist) for the systemd-specific
+environment and permissions.
+
 ## Upgrade process
 
 Base images, OpenCode, and validator tools are upgraded deliberately, never by
