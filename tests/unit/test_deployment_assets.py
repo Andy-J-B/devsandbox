@@ -238,6 +238,7 @@ def test_deployment_docs_cover_systemd_host_checks() -> None:
     assert "getent group docker" in normalized
     assert "StateDirectory=devsandbox" in normalized
     assert "root:root 0600" in normalized
+    assert "The file alone is sufficient" in normalized
     assert "pg_isready" in normalized
     assert "sudo docker pull" in normalized
     assert "rootless.conf" in normalized

@@ -496,7 +496,9 @@ devsandbox serve
 For restart-free rotation, point `api.token_file` at a 0600 file with one
 token per line and send `SIGHUP` after each edit. The file may contain the old
 and new tokens during the overlap window; settings tokens and file tokens are
-combined and de-duplicated.
+combined and de-duplicated. The file alone is sufficient: `DEVSANDBOX_API_TOKEN`
+may be empty when `api.token_file` is configured. A missing or empty file is a
+startup failure, and an empty file at reload keeps the last good token set.
 
 ```bash
 # /etc/devsandbox/api-tokens (chmod 600, owned by the service user)
