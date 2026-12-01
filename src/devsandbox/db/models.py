@@ -105,6 +105,9 @@ class TaskModel(Base):
     project_id: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_id: Mapped[str] = mapped_column(String(64), nullable=False)
     key: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Presentation/approval order inside a plan. Execution follows dependency
+    # edges, so this is deliberately not a scheduling priority.
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     title: Mapped[str] = mapped_column(String(1024), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)

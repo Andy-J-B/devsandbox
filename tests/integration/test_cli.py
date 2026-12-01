@@ -73,6 +73,8 @@ def test_help_lists_commands(cli_settings) -> None:
         "submit",
         "plan",
         "show-plan",
+        "edit-plan",
+        "reorder-plan",
         "approve",
         "start",
         "status",
@@ -161,6 +163,12 @@ def test_full_supervised_flow(cli_settings, tmp_path) -> None:
     plan = _json(planned)
     plan_id = plan["id"]
     assert plan["status"] == "proposed"
+
+    keys = [task["key"] for task in plan["tasks"]]
+    wanted = list(reversed(keys))
+    reordered = _invoke("--local", "--json", "reorder-plan", plan_id, *wanted)
+    assert reordered.exit_code == 0, reordered.stdout
+    assert [task["key"] for task in _json(reordered)["tasks"]] == wanted
 
     show = _invoke("--local", "show-plan", project_id, "--md")
     assert show.exit_code == 0

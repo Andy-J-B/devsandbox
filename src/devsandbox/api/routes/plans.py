@@ -10,7 +10,7 @@ from fastapi.responses import PlainTextResponse
 from ...planner.models import Plan, PlanPatch
 from ...planner.render import render_plan_markdown
 from ..queries import load_plan
-from ..schemas import ApproveRequest, RejectRequest
+from ..schemas import ApproveRequest, RejectRequest, ReorderRequest
 from ._common import get_container
 
 router = APIRouter(tags=["plans"])
@@ -36,6 +36,16 @@ async def edit_plan(request: Request, plan_id: str, patch: PlanPatch) -> Plan:
     container = get_container(request)
     async with container.session_factory() as session:
         plan = await container.plan_services(session).edit_plan(plan_id, patch)
+        await session.commit()
+        return plan
+
+
+@router.post("/plans/{plan_id}/reorder", response_model=Plan)
+async def reorder_plan(request: Request, plan_id: str, body: ReorderRequest) -> Plan:
+    """Reorder tasks before approval; dependencies and validation are unchanged."""
+    container = get_container(request)
+    async with container.session_factory() as session:
+        plan = await container.plan_services(session).reorder_plan(plan_id, body.order)
         await session.commit()
         return plan
 

@@ -397,6 +397,50 @@ async def test_plan_edit_revalidates(api) -> None:
     assert patched.json()["tasks"][0]["title"] == "Edited title"
 
 
+async def test_reorder_plan_endpoint_persists_order(api) -> None:
+    client, _ = api
+    project = await _submit(client, name="reorder-demo")
+    plan = (await client.post(f"/v1/projects/{project['id']}/plans", headers=HEADERS)).json()
+    keys = [task["key"] for task in plan["tasks"]]
+    wanted = list(reversed(keys))
+
+    reordered = await client.post(
+        f"/v1/plans/{plan['id']}/reorder",
+        headers=HEADERS,
+        json={"order": wanted},
+    )
+
+    assert reordered.status_code == 200, reordered.text
+    assert [task["key"] for task in reordered.json()["tasks"]] == wanted
+    detail = await client.get(f"/v1/plans/{plan['id']}", headers=HEADERS)
+    assert [task["key"] for task in detail.json()["tasks"]] == wanted
+
+    invalid = await client.post(
+        f"/v1/plans/{plan['id']}/reorder",
+        headers=HEADERS,
+        json={"order": ["missing-key"]},
+    )
+    assert invalid.status_code == 422
+    assert _error_code(invalid) == "plan_validation"
+
+
+async def test_patch_plan_can_reorder(api) -> None:
+    client, _ = api
+    project = await _submit(client, name="patch-order-demo")
+    plan = (await client.post(f"/v1/projects/{project['id']}/plans", headers=HEADERS)).json()
+    keys = [task["key"] for task in plan["tasks"]]
+    wanted = list(reversed(keys))
+
+    patched = await client.patch(
+        f"/v1/plans/{plan['id']}",
+        headers=HEADERS,
+        json={"order": wanted},
+    )
+
+    assert patched.status_code == 200, patched.text
+    assert [task["key"] for task in patched.json()["tasks"]] == wanted
+
+
 async def test_reject_plan_keeps_project_awaiting_approval(api) -> None:
     client, _ = api
     project = await _submit(client, name="reject-demo")

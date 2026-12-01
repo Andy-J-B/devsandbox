@@ -109,8 +109,13 @@ await service.approve_plan(plan.id, approver="alice")
   security policy, supersedes the previous active plan, updates
   `projects.active_plan_id`, and emits audit events. Autonomous projects
   auto-approve only after the same checks.
-- `edit_plan` accepts a `PlanPatch` (full replacement or key-based upsert/remove)
-  and re-validates before approval.
+- `edit_plan` accepts a `PlanPatch` (full replacement, key-based upsert/remove,
+  and an optional `order` permutation) and re-validates before approval.
+  `order` is presentation-only: dependency edges still determine execution, and
+  the position is persisted on each task so reloads keep the chosen order.
+- `reorder_plan(plan_id, order)` is the explicit reorder entry point; it emits
+  `plan.reordered` instead of `plan.edited` and rejects missing, unknown, or
+  duplicate keys.
 - `reject_plan` records the reason.
 - `replan` preserves `COMPLETED` tasks (keys, attempt counts, and result JSON),
   regenerates the remaining work with failure context, re-applies policy, and

@@ -10,6 +10,7 @@ from tests.planner_helpers import make_draft, make_spec
 from devsandbox.common.errors import (
     PlanLimitError,
     PlanStateError,
+    PlanValidationError,
     ProjectNotFoundError,
 )
 from devsandbox.common.ids import TaskId
@@ -205,6 +206,77 @@ async def test_edit_plan_revalidates(db_session, settings) -> None:
     edited = await service.edit_plan(plan.id, PlanPatch(tasks=[good]))
     assert edited.status == PlanStatus.PROPOSED
     assert not edited.errors
+
+
+async def test_reorder_plan_persists_presentation_order(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner(
+        [
+            _proposed(
+                make_draft("task-a"),
+                make_draft("task-b", depends_on=["task-a"]),
+                make_draft("task-c", depends_on=["task-b"]),
+            )
+        ]
+    )
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+
+    reordered = await service.reorder_plan(plan.id, ["task-c", "task-a", "task-b"])
+
+    assert [task.key for task in reordered.tasks] == ["task-c", "task-a", "task-b"]
+    # Dependency order is independent of presentation order.
+    assert reordered.tasks[0].depends_on == ["task-b"]
+    reloaded = await service.get_plan(plan.id)
+    assert [task.key for task in reloaded.tasks] == ["task-c", "task-a", "task-b"]
+    models = await TaskRepo(db_session).list_for_plan(plan.id)
+    assert [(model.key, model.position) for model in models] == [
+        ("task-c", 0),
+        ("task-a", 1),
+        ("task-b", 2),
+    ]
+
+
+async def test_reorder_plan_rejects_invalid_permutations(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner([_proposed(make_draft("task-a"), make_draft("task-b"))])
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+
+    with pytest.raises(PlanValidationError, match="missing keys: task-b"):
+        await service.reorder_plan(plan.id, ["task-a"])
+    with pytest.raises(PlanValidationError, match="unknown keys: task-c"):
+        await service.reorder_plan(plan.id, ["task-a", "task-b", "task-c"])
+    with pytest.raises(PlanValidationError, match="duplicate keys: task-a"):
+        await service.reorder_plan(plan.id, ["task-a", "task-a", "task-b"])
+
+
+async def test_edit_plan_applies_order_after_upsert(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner([_proposed(make_draft("task-a"), make_draft("task-b"))])
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+
+    edited = await service.edit_plan(
+        plan.id,
+        PlanPatch(
+            upsert_tasks=[make_draft("task-c")],
+            order=["task-c", "task-b", "task-a"],
+        ),
+    )
+
+    assert [task.key for task in edited.tasks] == ["task-c", "task-b", "task-a"]
+
+
+async def test_reorder_rejected_after_approval(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner([_proposed(make_draft("task-a"), make_draft("task-b"))])
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+    await service.approve_plan(plan.id, approver="human")
+
+    with pytest.raises(PlanStateError):
+        await service.reorder_plan(plan.id, ["task-b", "task-a"])
 
 
 async def test_reject_plan(db_session, settings) -> None:

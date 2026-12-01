@@ -44,9 +44,11 @@ class TaskRepo:
         return task
 
     async def list_for_plan(self, plan_id: str) -> list[TaskModel]:
-        """Return all tasks in a plan ordered by insertion id."""
+        """Return all tasks in plan presentation order."""
         result = await self.session.execute(
-            select(TaskModel).where(TaskModel.plan_id == plan_id).order_by(TaskModel.id)
+            select(TaskModel)
+            .where(TaskModel.plan_id == plan_id)
+            .order_by(TaskModel.position, TaskModel.id)
         )
         return list(result.scalars().all())
 

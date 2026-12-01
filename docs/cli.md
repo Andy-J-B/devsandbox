@@ -30,6 +30,8 @@ request logs (structured logging writes to stderr).
 | `devsandbox submit SPEC [--repo PATH\|URL]` | Submit a YAML spec; prints the project id/status. |
 | `devsandbox plan PROJECT` | Generate the next plan version (analyzes a fresh project automatically). |
 | `devsandbox show-plan PROJECT [--md]` | Show the newest plan as a table, or all plans as Markdown. |
+| `devsandbox edit-plan PLAN --file PATCH.json` | Apply a pre-approval `PlanPatch`. |
+| `devsandbox reorder-plan PLAN KEY [KEY ...]` | Set task presentation order; dependencies are unchanged. |
 | `devsandbox approve PLAN [--approver NAME]` | Approve and activate a plan. |
 | `devsandbox reject PLAN [--reason TEXT]` | Reject a plan; the project stays awaiting approval. |
 | `devsandbox start PROJECT` | Start/resume execution of an approved project. |

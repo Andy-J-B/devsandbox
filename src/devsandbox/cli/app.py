@@ -587,6 +587,69 @@ def reject(
         )
 
 
+@app.command("edit-plan")
+def edit_plan(
+    ctx: typer.Context,
+    plan_id: str = typer.Argument(...),
+    patch_file: Path = typer.Option(
+        ...,
+        "--file",
+        exists=True,
+        dir_okay=False,
+        readable=True,
+        help="JSON PlanPatch: tasks/upsert_tasks/remove_keys/order/metadata.",
+    ),
+) -> None:
+    """Apply a pre-approval plan patch from a JSON file."""
+    state = _state(ctx)
+    try:
+        patch = json.loads(patch_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        typer.secho(f"invalid patch file: {exc}", fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if not isinstance(patch, dict):
+        typer.secho("patch file must contain a JSON object", fg="red", err=True)
+        raise typer.Exit(code=2)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.edit_plan(plan_id, patch)
+
+    try:
+        result = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(result)
+    else:
+        _print_plan(result)
+
+
+@app.command("reorder-plan")
+def reorder_plan(
+    ctx: typer.Context,
+    plan_id: str = typer.Argument(...),
+    keys: list[str] = typer.Argument(..., help="Every task key, in the desired order."),
+) -> None:
+    """Reorder the tasks of a pre-approval plan."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.reorder_plan(plan_id, keys)
+
+    try:
+        result = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(result)
+    else:
+        _print_plan(result)
+
+
 def _control(ctx: typer.Context, project: str, action: str) -> None:
     state = _state(ctx)
     actions = {

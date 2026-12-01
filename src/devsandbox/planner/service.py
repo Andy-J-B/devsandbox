@@ -53,12 +53,7 @@ from .models import (
     ValidationLimits,
 )
 from .normalize import normalize_tasks
-from .validate import (
-    GraphCycleError,
-    topological_order,
-    validate_graph,
-    validation_limits_from_settings,
-)
+from .validate import validate_graph, validation_limits_from_settings
 
 _COMPLETED = TaskStatus.COMPLETED.value
 _PENDING = TaskStatus.PENDING.value
@@ -249,16 +244,27 @@ class PlanService:
         await self.tasks.delete_for_plan(plan_id)
         await self._persist_tasks(project.id, plan_id, tasks)
         await self.session.flush()
+        reorder_only = self._is_reorder_only(patch)
         await self._event(
             project.id,
-            "plan.edited",
+            "plan.reordered" if reorder_only else "plan.edited",
             payload={
                 "plan_id": plan_id,
                 "errors": len(errors),
                 "tasks": len(tasks),
+                **({"order": list(patch.order or [])} if patch.order is not None else {}),
             },
         )
         return self._to_plan(plan_model, tasks)
+
+    async def reorder_plan(self, plan_id: str, order: list[str]) -> Plan:
+        """Reorder the tasks of a pre-approval plan.
+
+        ``order`` must be a permutation of the plan's task keys.  Reordering is
+        presentation-only: dependency edges still determine execution, so this
+        cannot bypass validation or change the graph.
+        """
+        return await self.edit_plan(plan_id, PlanPatch(order=order))
 
     # ------------------------------------------------------------------ replan
     async def replan(self, project_id: str, failures: list[FailureRecord]) -> Plan:
@@ -488,7 +494,7 @@ class PlanService:
         completed: dict[str, TaskModel] | None = None,
     ) -> None:
         ids: dict[str, str] = {}
-        for draft in tasks:
+        for position, draft in enumerate(tasks):
             old = completed.get(draft.key) if completed is not None else None
             task_id = new_task_id()
             ids[draft.key] = task_id
@@ -498,6 +504,7 @@ class PlanService:
                     project_id=project_id,
                     plan_id=plan_id,
                     key=draft.key,
+                    position=position,
                     title=draft.title,
                     description=draft.description,
                     instructions=draft.instructions,
@@ -534,12 +541,7 @@ class PlanService:
                 if dependency_id in id_to_key
             ]
             drafts.append(self._draft_from_model(model, dependencies))
-        try:
-            order = topological_order(drafts)
-        except GraphCycleError:
-            return drafts
-        by_key = {draft.key: draft for draft in drafts}
-        return [by_key[key] for key in order]
+        return drafts
 
     def _draft_from_model(self, model: TaskModel, dependencies: list[str]) -> TaskDraft:
         checks = [CheckSpec.model_validate(item) for item in (model.checks_json or [])]
@@ -594,7 +596,39 @@ class PlanService:
                 result.append(task)
             else:
                 result[position] = task
+        if patch.order is not None:
+            result = self._apply_order(result, patch.order)
         return result
+
+    @staticmethod
+    def _apply_order(tasks: list[TaskDraft], order: list[str]) -> list[TaskDraft]:
+        """Return ``tasks`` in ``order``, rejecting anything but a permutation."""
+        by_key = {task.key: task for task in tasks}
+        duplicates = sorted({key for key in order if order.count(key) > 1})
+        missing = sorted(by_key.keys() - set(order))
+        unknown = sorted(set(order) - by_key.keys())
+        if duplicates or missing or unknown:
+            parts: list[str] = []
+            if missing:
+                parts.append("missing keys: " + ", ".join(missing))
+            if unknown:
+                parts.append("unknown keys: " + ", ".join(unknown))
+            if duplicates:
+                parts.append("duplicate keys: " + ", ".join(duplicates))
+            raise PlanValidationError("invalid plan order (" + "; ".join(parts) + ")")
+        return [by_key[key] for key in order]
+
+    @staticmethod
+    def _is_reorder_only(patch: PlanPatch) -> bool:
+        return (
+            patch.order is not None
+            and patch.tasks is None
+            and not patch.upsert_tasks
+            and not patch.remove_keys
+            and patch.rationale is None
+            and patch.assumptions is None
+            and patch.risks is None
+        )
 
     async def _record_inference_cost(self, project_id: str, plan_id: str) -> None:
         usage = getattr(self.planner, "last_token_usage", None)

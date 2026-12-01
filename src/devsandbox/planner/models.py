@@ -185,7 +185,8 @@ class PlanPatch(BaseModel):
     """User edit applied to a plan before approval.
 
     Supplying ``tasks`` replaces the whole graph.  Otherwise ``upsert_tasks``
-    are inserted/updated by key and ``remove_keys`` are deleted.
+    are inserted/updated by key and ``remove_keys`` are deleted.  ``order``
+    reorders the resulting tasks and must list every key exactly once.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -193,6 +194,7 @@ class PlanPatch(BaseModel):
     tasks: list[TaskDraft] | None = None
     upsert_tasks: list[TaskDraft] = Field(default_factory=list)
     remove_keys: list[str] = Field(default_factory=list)
+    order: list[str] | None = None
     rationale: str | None = None
     assumptions: list[str] | None = None
     risks: list[str] | None = None

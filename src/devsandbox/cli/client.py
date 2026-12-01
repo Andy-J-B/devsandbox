@@ -204,6 +204,16 @@ class ApiClient:
         )
         return value if isinstance(value, dict) else {}
 
+    async def edit_plan(self, plan_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        value = await self._request("PATCH", f"/v1/plans/{plan_id}", json_body=patch)
+        return value if isinstance(value, dict) else {}
+
+    async def reorder_plan(self, plan_id: str, order: list[str]) -> dict[str, Any]:
+        value = await self._request(
+            "POST", f"/v1/plans/{plan_id}/reorder", json_body={"order": order}
+        )
+        return value if isinstance(value, dict) else {}
+
     # -------------------------------------------------------------------- tasks
     async def list_tasks(self, project_id: str) -> list[dict[str, Any]]:
         value = await self._request("GET", f"/v1/projects/{project_id}/tasks")

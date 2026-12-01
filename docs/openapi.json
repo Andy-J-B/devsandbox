@@ -1220,7 +1220,7 @@
       },
       "PlanPatch": {
         "additionalProperties": false,
-        "description": "User edit applied to a plan before approval.\n\nSupplying ``tasks`` replaces the whole graph.  Otherwise ``upsert_tasks``\nare inserted/updated by key and ``remove_keys`` are deleted.",
+        "description": "User edit applied to a plan before approval.\n\nSupplying ``tasks`` replaces the whole graph.  Otherwise ``upsert_tasks``\nare inserted/updated by key and ``remove_keys`` are deleted.  ``order``\nreorders the resulting tasks and must list every key exactly once.",
         "properties": {
           "assumptions": {
             "anyOf": [
@@ -1235,6 +1235,20 @@
               }
             ],
             "title": "Assumptions"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
           },
           "rationale": {
             "anyOf": [
@@ -1498,6 +1512,24 @@
           }
         },
         "title": "RejectRequest",
+        "type": "object"
+      },
+      "ReorderRequest": {
+        "description": "Explicit task order; must list every task key exactly once.",
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Order",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "title": "ReorderRequest",
         "type": "object"
       },
       "ReportAttempt": {
@@ -3288,6 +3320,59 @@
           }
         },
         "summary": "Reject Plan",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/v1/plans/{plan_id}/reorder": {
+      "post": {
+        "description": "Reorder tasks before approval; dependencies and validation are unchanged.",
+        "operationId": "reorder_plan_v1_plans__plan_id__reorder_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder Plan",
         "tags": [
           "plans"
         ]

@@ -69,6 +69,12 @@ class RejectRequest(BaseModel):
     reason: str = "rejected by user"
 
 
+class ReorderRequest(BaseModel):
+    """Explicit task order; must list every task key exactly once."""
+
+    order: list[str] = Field(min_length=1)
+
+
 class RetryRequest(BaseModel):
     """Manual retry request; budget changes require an explicit flag."""
 
@@ -271,6 +277,7 @@ __all__ = [
     "ModeChangeRequest",
     "ProjectSummary",
     "RejectRequest",
+    "ReorderRequest",
     "RetryRequest",
     "RetryResponse",
     "SubmitProjectRequest",
