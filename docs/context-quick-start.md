@@ -158,7 +158,7 @@ Other top-level paths:
 | `docker/validator-base/` | Validator image |
 | `docker/egress-proxy/` | Allowlist-mode HTTP/HTTPS egress proxy |
 | `docker/apparmor/`, `docker/socket-proxy/`, `docker/api-proxy/` | Optional hardening and ingress assets |
-| `deploy/systemd/` | systemd unit and deployment assets |
+| `deploy/` | systemd units, scheduled backup wrappers, deployment assets |
 | `docs/` | Module docs and operator guides (see [Read next](#read-next)) |
 | `plans/` | Design record per module; `plans/00-overview-and-contracts.md` has shared contracts |
 
