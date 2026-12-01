@@ -298,6 +298,10 @@ socket-proxy drop-in below instead of creating a dummy group.
 mode `0750` and the service ownership. If `DEVSANDBOX_DATA_ROOT` is somewhere
 else, align the unit as well as the environment:
 
+```bash
+sudo install -d -o devsandbox -g devsandbox -m 0750 /srv/devsandbox
+```
+
 ```ini
 # /etc/systemd/system/devsandbox.service.d/data-root.conf
 [Service]
@@ -339,6 +343,11 @@ pg_isready -h 127.0.0.1 -p 5432
 sudo -u devsandbox env $(grep '^DEVSANDBOX_DATABASE_URL=' \
   /etc/devsandbox/devsandbox.env) /opt/devsandbox/.venv/bin/devsandbox db current
 ```
+
+If PostgreSQL runs on the same host, add a drop-in with
+`After=postgresql.service` (not `Requires=`) so the first start waits for the
+socket. The unit deliberately does not require a local database because it may
+be remote.
 
 **Private registry images.** `DockerSandboxManager` pulls a missing image with
 an anonymous Docker API request; it does not read `~/.docker/config.json` or a
