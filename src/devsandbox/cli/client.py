@@ -112,6 +112,36 @@ class ApiClient:
         value = await self._request("GET", path, params=params, headers=headers)
         return value if isinstance(value, str) else json.dumps(value, indent=2)
 
+    async def _stream_sse(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        label: str = "stream",
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Yield JSON payloads from an SSE endpoint until the server closes."""
+        try:
+            async with self._client.stream(
+                "GET",
+                path,
+                params=params,
+                headers={"Accept": "text/event-stream"},
+            ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise CliError(_error_message(response))
+                async for line in response.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        payload = json.loads(line[6:])
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(payload, dict):
+                        yield payload
+        except httpx.HTTPError as exc:
+            raise CliError(f"{label} failed: {exc}") from exc
+
     # ------------------------------------------------------------------ health
     async def health(self) -> Any:
         return await self._request("GET", "/healthz")
@@ -302,27 +332,53 @@ class ApiClient:
         params: dict[str, Any] = {}
         if since:
             params["since"] = since
-        try:
-            async with self._client.stream(
-                "GET",
-                f"/v1/projects/{project_id}/events/stream",
-                params=params,
-                headers={"Accept": "text/event-stream"},
-            ) as response:
-                if response.status_code >= 400:
-                    await response.aread()
-                    raise CliError(_error_message(response))
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    try:
-                        payload = json.loads(line[6:])
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(payload, dict):
-                        yield payload
-        except httpx.HTTPError as exc:
-            raise CliError(f"event stream failed: {exc}") from exc
+        async for payload in self._stream_sse(
+            f"/v1/projects/{project_id}/events/stream",
+            params=params,
+            label="event stream",
+        ):
+            yield payload
+
+    async def stream_logs(
+        self,
+        task_id: str,
+        number: int,
+        *,
+        stream: str = "agent",
+        offset: int = 0,
+        poll_seconds: float = 1.0,
+        once: bool = False,
+    ) -> AsyncIterator[dict[str, Any]]:
+        params: dict[str, Any] = {
+            "stream": stream,
+            "offset": str(offset),
+            "poll_seconds": str(poll_seconds),
+            "once": "true" if once else "false",
+        }
+        async for payload in self._stream_sse(
+            f"/v1/tasks/{task_id}/attempts/{number}/logs/stream",
+            params=params,
+            label="log stream",
+        ):
+            yield payload
+
+    async def stream_task_status(
+        self,
+        project_id: str,
+        *,
+        poll_seconds: float = 1.0,
+        once: bool = False,
+    ) -> AsyncIterator[dict[str, Any]]:
+        params: dict[str, Any] = {
+            "poll_seconds": str(poll_seconds),
+            "once": "true" if once else "false",
+        }
+        async for payload in self._stream_sse(
+            f"/v1/projects/{project_id}/tasks/stream",
+            params=params,
+            label="task status stream",
+        ):
+            yield payload
 
     # ------------------------------------------------------------------- report
     async def report(self, project_id: str, *, fmt: str = "markdown") -> Any:

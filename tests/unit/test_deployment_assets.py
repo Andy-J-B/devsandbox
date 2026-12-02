@@ -25,9 +25,10 @@ _ORCHESTRATOR_DOCKERFILE = _ROOT / "docker" / "orchestrator" / "Dockerfile"
 _CI_WORKFLOW = _ROOT / ".github" / "workflows" / "ci.yml"
 
 _SSE_LOCATION = re.compile(
-    r"location ~ \^/v1/projects/\[\^/\]\+/events/stream\$ \{(?P<body>.*?)\n        \}",
+    r"location ~ \^/v1/\.\*/stream\$ \{(?P<body>.*?)\n        \}",
     re.DOTALL,
 )
+_SSE_PATH_RE = re.compile(r"^/v1/.*/stream$")
 _ROOT_LOCATION = re.compile(r"location / \{(?P<body>.*?)\n        \}", re.DOTALL)
 
 
@@ -91,6 +92,13 @@ def test_proxy_streams_sse_without_buffering() -> None:
     assert re.search(r"proxy_buffering\s+off;", block)
     assert re.search(r"proxy_cache\s+off;", block)
     assert re.search(r"proxy_read_timeout\s+3600s;", block)
+
+    for path in (
+        "/v1/projects/proj-1/events/stream",
+        "/v1/projects/proj-1/tasks/stream",
+        "/v1/tasks/task-1/attempts/2/logs/stream",
+    ):
+        assert _SSE_PATH_RE.match(path), path
 
     root_location = _ROOT_LOCATION.search(text)
     assert root_location is not None

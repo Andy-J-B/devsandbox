@@ -446,7 +446,8 @@ The repository ships a hardened nginx example under
 - `nginx.conf` is a complete config for the unprivileged nginx image. It
   enables TLS 1.2/1.3, HSTS and the other security headers, forwards
   `Authorization` unchanged, caps request bodies at 2 MiB, disables response
-  buffering for the SSE event stream, and applies a per-IP edge rate limit.
+  buffering for every SSE `/stream` path (audit events, live task status, and
+  attempt logs), and applies a per-IP edge rate limit.
 - `compose.override.yaml` adds the proxy in front of the compose
   `orchestrator` service. Only the proxy publishes public ports (80 and 443);
   port 80 permanently redirects to HTTPS.

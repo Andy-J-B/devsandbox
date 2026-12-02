@@ -81,6 +81,7 @@ All paths are prefixed with `/v1` except the two health probes.
 | `POST` | `/projects/{id}/cancel` | Cancel every cancellable task and abort in-flight attempts in the engine process. Idempotent for an already-cancelled project. |
 | `POST` | `/projects/{id}/mode` | Body `{"mode": "supervised"|"autonomous"}`; policy-checked and audited. |
 | `GET` | `/projects/{id}/tasks` | Task rows with attempts, dependencies, and failure info. |
+| `GET` | `/projects/{id}/tasks/stream` | SSE live task status: initial `snapshot`, then `project`, `task`, and `task.removed` frames. `?poll_seconds=1&once=false`. |
 
 ### Plans
 
@@ -100,6 +101,7 @@ All paths are prefixed with `/v1` except the two health probes.
 | `GET` | `/tasks/{task_id}` | Full task detail plus attempts and dependencies. |
 | `GET` | `/tasks/{task_id}/attempts/{n}` | Attempt detail with the independent validation report. |
 | `GET` | `/tasks/{task_id}/attempts/{n}/logs` | `?stream=agent|stdout|stderr&tail=N` (1..`api.max_log_lines`). Output is redacted. |
+| `GET` | `/tasks/{task_id}/attempts/{n}/logs/stream` | SSE tail of one log. `?stream=…&offset=BYTES&poll_seconds=1&once=false`; `offset` resumes after a dropped connection. |
 | `POST` | `/tasks/{task_id}/cancel` | Cancel a queued or active task, block its dependents, and abort its in-flight attempt in the engine process. Idempotent; COMPLETED/FAILED/BLOCKED return `409`. |
 | `POST` | `/tasks/{task_id}/pause` | Reversibly hold a queued task (`PENDING`, `READY`, `RETRY_WAIT`) so the scheduler will not launch it. Idempotent; active/terminal tasks return `409`. |
 | `POST` | `/tasks/{task_id}/resume` | Clear a task hold; the next round may promote/launch it. Idempotent. |
@@ -109,6 +111,15 @@ The log reader resolves the attempt's configured path, rejects anything outside
 the data root (`400 unsafe_log_path`), tails at most `api.max_log_bytes`, and
 returns `{attempt_id, stream, content, lines, truncated, path}`.
 
+`/logs/stream` emits `event: log` frames with
+`{attempt_id, stream, offset, content, lines}`. `offset` is the raw byte
+position after the emitted content, so a reconnect can pass it back. If the
+file shrinks (for example after in-place sanitisation) the server emits
+`event: reset` and starts from zero. `once=true` flushes the current backlog,
+emits a final `event: end`, and closes; without it the connection follows
+appended lines. Output is redacted line by line, including multi-line private
+key blocks.
+
 ### Events
 
 | Method | Path | Notes |
@@ -117,6 +128,18 @@ returns `{attempt_id, stream, content, lines, truncated, path}`.
 | `GET` | `/projects/{id}/events/stream` | Server-sent events with the same `since`, plus `poll_seconds` (0, 60] and `once=true` for tests/tooling. |
 
 Each SSE frame is `id: <event_id>`, `event: <type>`, `data: <json>`.
+
+### Live task status
+
+`GET /projects/{id}/tasks/stream` polls the active plan and emits:
+
+- `snapshot` first, with `{project, tasks}` and every current task row;
+- `project` when the project status or counts change;
+- `task` when one task row changes (including a new attempt or failure); and
+- `task.removed` when a replan replaces the active plan.
+
+All streams use `Cache-Control: no-cache` and `X-Accel-Buffering: no`, and the
+bundled nginx config disables proxy buffering for every `/stream` path.
 
 ### Reports and system
 

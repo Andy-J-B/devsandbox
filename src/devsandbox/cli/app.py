@@ -926,7 +926,17 @@ def gc(
 
 
 @app.command()
-def tasks(ctx: typer.Context, project: str = typer.Argument(...)) -> None:
+def tasks(
+    ctx: typer.Context,
+    project: str = typer.Argument(...),
+    watch: bool = typer.Option(False, "--watch", "-w", help="Stream live task status."),
+    once: bool = typer.Option(
+        False,
+        "--once",
+        help="With --watch, print the current snapshot and exit.",
+    ),
+    poll_seconds: float = typer.Option(1.0, "--poll-interval", help="Stream poll interval."),
+) -> None:
     """List tasks (status, attempts, blocked/failure info)."""
     state = _state(ctx)
 
@@ -934,8 +944,38 @@ def tasks(ctx: typer.Context, project: str = typer.Argument(...)) -> None:
         async with _client(state) as client:
             return await client.list_tasks(project)
 
+    async def _watch() -> None:
+        async with _client(state) as client:
+            async for frame in client.stream_task_status(
+                project,
+                poll_seconds=poll_seconds,
+                once=once,
+            ):
+                if state.json_output:
+                    _emit_json(frame)
+                elif "tasks" in frame and "project" in frame:
+                    summary = frame["project"]
+                    console.print(
+                        f"[bold]{summary.get('name')}[/bold]  "
+                        f"status={summary.get('status')}  "
+                        f"attempts={summary.get('counts', {}).get('running', 0)} running"
+                    )
+                    _print_task_table(frame.get("tasks") or [])
+                elif "key" in frame:
+                    console.print(
+                        f"{frame.get('key')}  [bold]{frame.get('status')}[/bold]  "
+                        f"{frame.get('title', '')}"
+                    )
+                elif set(frame) == {"id"}:
+                    console.print(f"removed task {frame.get('id')}")
+
     try:
+        if watch:
+            asyncio.run(_watch())
+            return
         result = asyncio.run(_run())
+    except KeyboardInterrupt:
+        return
     except CliError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(code=2) from exc
@@ -952,23 +992,54 @@ def logs(
     attempt: int | None = typer.Option(None, "--attempt", "-a", help="Attempt number."),
     stream: str = typer.Option("agent", "--stream", help="agent|stdout|stderr"),
     tail: int | None = typer.Option(None, "--tail", help="Maximum lines to show."),
+    follow: bool = typer.Option(False, "--follow", "-f", help="Stream appended output."),
+    once: bool = typer.Option(
+        False,
+        "--once",
+        help="With --follow, stop after the current backlog (script/test mode).",
+    ),
 ) -> None:
     """Show redacted logs for a task attempt."""
     state = _state(ctx)
+    if follow and tail is not None:
+        typer.secho("--tail cannot be combined with --follow", fg="red", err=True)
+        raise typer.Exit(code=2)
+
+    async def _resolve(client: ApiClient) -> int:
+        detail = await client.get_task(task)
+        attempts = detail.get("attempts") or []
+        if attempt is not None:
+            return attempt
+        if not attempts:
+            raise CliError("task has no attempts yet")
+        return max(int(item.get("number", 0)) for item in attempts)
 
     async def _run() -> dict[str, Any]:
         async with _client(state) as client:
-            detail = await client.get_task(task)
-            attempts = detail.get("attempts") or []
-            number = attempt
-            if number is None:
-                if not attempts:
-                    raise CliError("task has no attempts yet")
-                number = max(int(item.get("number", 0)) for item in attempts)
+            number = await _resolve(client)
             return await client.logs(task, number, stream=stream, tail=tail)
 
+    async def _follow() -> None:
+        async with _client(state) as client:
+            number = await _resolve(client)
+            async for frame in client.stream_logs(
+                task,
+                number,
+                stream=stream,
+                once=once,
+            ):
+                if state.json_output:
+                    _emit_json(frame)
+                elif "content" in frame:
+                    typer.echo(frame.get("content", ""), nl=False)
+
     try:
+        if follow:
+            asyncio.run(_follow())
+            return
         chunk = asyncio.run(_run())
+    except KeyboardInterrupt:
+        return
     except CliError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(code=2) from exc

@@ -39,8 +39,8 @@ request logs (structured logging writes to stderr).
 | `devsandbox pause PROJECT` / `resume PROJECT` / `cancel PROJECT` | Execution controls. |
 | `devsandbox mode PROJECT supervised\|autonomous` | Explicit, policy-checked mode change. |
 | `devsandbox status [PROJECT] [--watch] [--interval S]` | System status when no project is given; otherwise project status, optionally polled. |
-| `devsandbox tasks PROJECT` | Task table: key/title/status/attempts/blocked reason. |
-| `devsandbox logs TASK [--attempt N] [--stream agent\|stdout\|stderr] [--tail N]` | Redacted logs (newest attempt by default). |
+| `devsandbox tasks PROJECT [--watch] [--once] [--poll-interval S]` | Task table: key/title/status/attempts/blocked reason. `--watch` streams live changes; `--once` prints the current snapshot and exits. |
+| `devsandbox logs TASK [--attempt N] [--stream agent\|stdout\|stderr] [--tail N] [--follow] [--once]` | Redacted logs (newest attempt by default). `--follow` streams appended output; with `--once` it prints the current backlog and exits. |
 | `devsandbox events PROJECT [--follow] [--since ID] [--limit N]` | Audit trail; `--follow` streams SSE. |
 | `devsandbox report PROJECT [--out FILE] [--format markdown\|json\|html]` | Write/print the deterministic report. `--json` forces JSON. |
 | `devsandbox storage` | Data-root disk usage by category (workspaces, logs, validation, repos, …) and filesystem free space. |

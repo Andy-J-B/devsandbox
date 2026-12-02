@@ -335,6 +335,85 @@ def test_logs_show_redacted_attempt_output(cli_settings, cli_db, tmp_path) -> No
     assert "[REDACTED]" in result.stdout
 
 
+def test_logs_follow_once_streams_redacted_backlog(cli_settings, cli_db) -> None:
+    async def _seed() -> str:
+        engine = create_async_engine(cli_db)
+        maker = async_sessionmaker(bind=engine, expire_on_commit=False)
+        spec = load_spec(spec_yaml(name="log-follow-cli"))
+        _, _, tasks = await seed_project(
+            maker,
+            spec,
+            keys=["t-a"],
+            statuses={"t-a": TaskStatus.RUNNING},
+            project_status="executing",
+        )
+        task = tasks["t-a"]
+        await seed_attempt(maker, task.id, attempt_id="att-follow-cli")
+        await engine.dispose()
+        return task.id
+
+    task_id = asyncio.run(_seed())
+    log_dir = Path(cli_settings.data_root) / "logs" / "att-follow-cli"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    (log_dir / "stdout.log").write_text(
+        "streamed output\napi_key=clifollowsecret\n",
+        encoding="utf-8",
+    )
+
+    result = _invoke(
+        "--local",
+        "logs",
+        task_id,
+        "--attempt",
+        "1",
+        "--stream",
+        "stdout",
+        "--follow",
+        "--once",
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "streamed output" in result.stdout
+    assert "clifollowsecret" not in result.stdout
+    assert "[REDACTED]" in result.stdout
+
+    refused = _invoke(
+        "--local",
+        "logs",
+        task_id,
+        "--attempt",
+        "1",
+        "--tail",
+        "5",
+        "--follow",
+    )
+    assert refused.exit_code == 2
+    assert "--tail" in (refused.stdout + refused.stderr)
+
+
+def test_tasks_watch_once_emits_live_snapshot(cli_settings, cli_db) -> None:
+    async def _seed() -> str:
+        engine = create_async_engine(cli_db)
+        maker = async_sessionmaker(bind=engine, expire_on_commit=False)
+        spec = load_spec(spec_yaml(name="task-watch-cli"))
+        project, _, _ = await seed_project(
+            maker,
+            spec,
+            keys=["t-a"],
+            statuses={"t-a": TaskStatus.RUNNING},
+            project_status="executing",
+        )
+        await engine.dispose()
+        return project.id
+
+    project_id = asyncio.run(_seed())
+    result = _invoke("--local", "--json", "tasks", project_id, "--watch", "--once")
+    assert result.exit_code == 0, result.stdout
+    snapshot = _json(result)
+    assert snapshot["project"]["id"] == project_id
+    assert snapshot["tasks"][0]["key"] == "t-a"
+    assert snapshot["tasks"][0]["status"] == "running"
+
+
 def test_cancel_task_command(cli_settings, cli_db) -> None:
     async def _seed() -> str:
         engine = create_async_engine(cli_db)
