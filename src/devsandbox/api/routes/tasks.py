@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...common.errors import TaskNotFoundError
 from ...common.ids import TaskId
-from ...common.redaction import redact
+from ...common.redaction import StreamingRedactor, redact
 from ...common.types import TaskStatus
 from ...db.models import AttemptModel
 from ...db.repositories import AttemptRepo, TaskRepo
@@ -30,9 +33,13 @@ from ..schemas import (
     TaskDetail,
     TaskPauseResponse,
 )
+from ..streaming import SSE_HEADERS, sse_frame
 from ._common import get_container
 
 router = APIRouter(tags=["tasks"])
+
+_LOG_STREAM_CHUNK_BYTES = 64 * 1024
+_LOG_STREAM_BATCH_BYTES = 32 * 1024
 
 
 async def _dependencies(session: AsyncSession, task_id: str) -> list[str]:
@@ -143,6 +150,153 @@ async def get_attempt_logs(
         lines=lines,
         truncated=truncated,
         path=str(path),
+    )
+
+
+def _read_log_increment(
+    path: Path,
+    offset: int,
+    max_bytes: int,
+) -> tuple[bytes, int, bool, bool]:
+    """Read new bytes from ``offset``.
+
+    Returns ``(data, new_offset, reset, exists)``.  ``reset`` means the file is
+    shorter than the requested offset (truncated or replaced), so the caller
+    must restart at zero.  ``exists`` is false while a live attempt has not
+    created its log file yet.
+    """
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return b"", offset, False, False
+    reset = size < offset
+    if reset:
+        offset = 0
+    if offset >= size:
+        return b"", offset, reset, True
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        data = handle.read(min(max_bytes, size - offset))
+    return data, offset + len(data), reset, True
+
+
+def _complete_lines(buffer: bytes) -> tuple[list[bytes], bytes]:
+    """Split a byte buffer into complete lines and an unterminated remainder."""
+    if b"\n" not in buffer:
+        return [], buffer
+    parts = buffer.split(b"\n")
+    remainder = parts.pop()
+    return parts, remainder
+
+
+@router.get("/tasks/{task_id}/attempts/{attempt_number}/logs/stream")
+async def stream_attempt_logs(
+    request: Request,
+    task_id: str,
+    attempt_number: int,
+    stream: Literal["agent", "stdout", "stderr"] = "agent",
+    offset: int = 0,
+    poll_seconds: float = 1.0,
+    once: bool = False,
+) -> StreamingResponse:
+    """Tail an attempt log as server-sent events.
+
+    Each ``log`` frame contains redacted text and the raw byte ``offset`` that
+    the next frame continues from, so a client can reconnect with ``offset``
+    after a dropped connection.  Complete lines are emitted; a trailing
+    partial line is flushed by the final ``end`` frame when ``once=true``.
+    ``once=true`` is also the test/tooling mode: it streams the current backlog
+    and closes.
+    """
+    if offset < 0:
+        raise ApiError(422, "invalid_offset", "offset must be >= 0")
+    if poll_seconds <= 0 or poll_seconds > 60:
+        raise ApiError(422, "invalid_poll", "poll_seconds must be in (0, 60]")
+    container = get_container(request)
+    async with container.session_factory() as session:
+        await load_task(session, task_id)
+        attempt = await AttemptRepo(session).get_for_task(task_id, attempt_number)
+        if attempt is None:
+            raise TaskNotFoundError(f"attempt {attempt_number} for task {task_id} not found")
+        attempt_id = attempt.id
+        path = _log_path(container.settings.data_root, attempt, stream)
+    if once and not path.is_file():
+        raise ApiError(404, "log_not_found", f"log file not found: {path.name}")
+
+    async def generator() -> AsyncIterator[str]:
+        current = offset
+        pending = b""
+        batch: list[str] = []
+        batch_bytes = 0
+        redactor = StreamingRedactor()
+        while True:
+            data, current, reset, _exists = await asyncio.to_thread(
+                _read_log_increment,
+                path,
+                current,
+                _LOG_STREAM_CHUNK_BYTES,
+            )
+            if reset:
+                pending = b""
+                batch.clear()
+                batch_bytes = 0
+                yield sse_frame(
+                    {"attempt_id": attempt_id, "stream": stream, "offset": 0},
+                    event="reset",
+                )
+            if data:
+                pending += data
+                lines, pending = _complete_lines(pending)
+                for line in lines:
+                    cleaned = redactor.redact_line(line.decode("utf-8", errors="replace") + "\n")
+                    batch.append(cleaned)
+                    batch_bytes += len(cleaned)
+            if batch and (batch_bytes >= _LOG_STREAM_BATCH_BYTES or once or not data):
+                content = "".join(batch)
+                batch.clear()
+                batch_bytes = 0
+                end_offset = current - len(pending)
+                yield sse_frame(
+                    {
+                        "attempt_id": attempt_id,
+                        "stream": stream,
+                        "offset": end_offset,
+                        "content": content,
+                        "lines": content.count("\n"),
+                    },
+                    event="log",
+                    event_id=str(end_offset),
+                )
+            if once:
+                if pending:
+                    content = redactor.redact_line(pending.decode("utf-8", errors="replace"))
+                    pending = b""
+                    yield sse_frame(
+                        {
+                            "attempt_id": attempt_id,
+                            "stream": stream,
+                            "offset": current,
+                            "content": content,
+                            "lines": 1 if content else 0,
+                        },
+                        event="log",
+                        event_id=str(current),
+                    )
+                yield sse_frame(
+                    {"attempt_id": attempt_id, "stream": stream, "offset": current},
+                    event="end",
+                )
+                return
+            if data:
+                continue
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(poll_seconds)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
     )
 
 

@@ -4555,6 +4555,101 @@
         ]
       }
     },
+    "/v1/tasks/{task_id}/attempts/{attempt_number}/logs/stream": {
+      "get": {
+        "description": "Tail an attempt log as server-sent events.\n\nEach ``log`` frame contains redacted text and the raw byte ``offset`` that\nthe next frame continues from, so a client can reconnect with ``offset``\nafter a dropped connection.  Complete lines are emitted; a trailing\npartial line is flushed by the final ``end`` frame when ``once=true``.\n``once=true`` is also the test/tooling mode: it streams the current backlog\nand closes.",
+        "operationId": "stream_attempt_logs_v1_tasks__task_id__attempts__attempt_number__logs_stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_number",
+            "required": true,
+            "schema": {
+              "title": "Attempt Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stream",
+            "required": false,
+            "schema": {
+              "default": "agent",
+              "enum": [
+                "agent",
+                "stdout",
+                "stderr"
+              ],
+              "title": "Stream",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "poll_seconds",
+            "required": false,
+            "schema": {
+              "default": 1.0,
+              "title": "Poll Seconds",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "once",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Once",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Attempt Logs",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/v1/tasks/{task_id}/cancel": {
       "post": {
         "description": "Cancel a queued or active task.\n\nThe durable status change happens first (CANCELLED is terminal), then the\nengine process that owns the lease aborts the in-flight attempt and\ndestroys its container.  Repeated calls are idempotent.  COMPLETED,\nFAILED, and BLOCKED tasks cannot be cancelled.",

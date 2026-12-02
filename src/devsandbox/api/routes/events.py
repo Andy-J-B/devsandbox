@@ -64,7 +64,7 @@ async def list_events(
 
 
 def _sse(event: EventRecord) -> str:
-    return sse_frame(event.model_dump(mode="json"), event=event.type, id=event.id)
+    return sse_frame(event.model_dump(mode="json"), event=event.type, event_id=event.id)
 
 
 @router.get("/projects/{project_id}/events/stream")
@@ -105,7 +105,7 @@ async def stream_events(
     return StreamingResponse(
         generator(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers=SSE_HEADERS,
     )
 
 

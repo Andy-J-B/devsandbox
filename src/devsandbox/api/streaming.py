@@ -17,7 +17,7 @@ SSE_HEADERS = {
 }
 
 
-def sse_frame(data: Any, *, event: str | None = None, id: str | None = None) -> str:
+def sse_frame(data: Any, *, event: str | None = None, event_id: str | None = None) -> str:
     """Render one server-sent event frame.
 
     ``data`` is JSON-encoded with sorted keys so golden output and tests are
@@ -25,8 +25,8 @@ def sse_frame(data: Any, *, event: str | None = None, id: str | None = None) -> 
     inspects or rewrites payloads.
     """
     lines: list[str] = []
-    if id is not None:
-        lines.append(f"id: {id}")
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
     if event is not None:
         lines.append(f"event: {event}")
     payload = json.dumps(data, sort_keys=True, default=str)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,28 @@ async def api(db_engine, tmp_path):
 def _error_code(response: httpx.Response) -> str:
     payload = response.json()
     return str(payload["error"]["code"])
+
+
+def _parse_sse(body: str) -> list[dict[str, str]]:
+    """Parse the small SSE subset emitted by the API into frame dicts."""
+    frames: list[dict[str, str]] = []
+    for block in body.split("\n\n"):
+        if not block.strip():
+            continue
+        frame: dict[str, str] = {}
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith(":"):
+                continue
+            name, _, value = line.partition(": ")
+            if name == "data":
+                data_lines.append(value)
+            elif name in {"id", "event"}:
+                frame[name] = value
+        if data_lines:
+            frame["data"] = "\n".join(data_lines)
+        frames.append(frame)
+    return frames
 
 
 async def _submit(client: httpx.AsyncClient, **kwargs: Any) -> dict[str, Any]:
@@ -669,6 +692,69 @@ async def test_logs_are_tail_limited_redacted_and_traversal_safe(api) -> None:
     )
     assert traversal.status_code == 400
     assert _error_code(traversal) == "unsafe_log_path"
+
+
+async def test_attempt_log_stream_redacts_resumes_and_handles_missing_file(api) -> None:
+    client, container = api
+    spec = load_spec(spec_yaml(name="log-stream-demo"))
+    _, _, tasks = await seed_project(
+        container.session_factory,
+        spec,
+        keys=["t-a"],
+        statuses={"t-a": TaskStatus.RUNNING},
+        project_status="executing",
+    )
+    task = tasks["t-a"]
+    await seed_attempt(container.session_factory, task.id, attempt_id="att-stream")
+    log_dir = Path(container.settings.data_root) / "logs" / "att-stream"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "stdout.log"
+    log_path.write_text(
+        "line one\napi_key=streamsecretvalue\n"
+        "-----BEGIN RSA PRIVATE KEY-----\nKEYBODYCANARY\n"
+        "-----END RSA PRIVATE KEY-----\nline five\n",
+        encoding="utf-8",
+    )
+
+    url = f"/v1/tasks/{task.id}/attempts/1/logs/stream?stream=stdout&once=true"
+    async with client.stream("GET", url, headers=HEADERS) as response:
+        assert response.status_code == 200, await response.aread()
+        body = (await response.aread()).decode()
+    frames = _parse_sse(body)
+    events = [frame.get("event") for frame in frames]
+    assert events[0] == "log"
+    assert events[-1] == "end"
+    content = "".join(json.loads(frame["data"])["content"] for frame in frames[:-1])
+    assert "line one" in content
+    assert "line five" in content
+    assert "streamsecretvalue" not in content
+    assert "KEYBODYCANARY" not in content
+    assert "[REDACTED]" in content
+
+    # A byte offset resumes the stream without replaying earlier lines.
+    async with client.stream(
+        "GET",
+        f"{url}&offset=9",
+        headers=HEADERS,
+    ) as response:
+        assert response.status_code == 200
+        resumed = _parse_sse((await response.aread()).decode())
+    resumed_content = "".join(
+        json.loads(frame["data"])["content"]
+        for frame in resumed
+        if frame.get("event") == "log" and "content" in json.loads(frame["data"])
+    )
+    assert "line one" not in resumed_content
+    assert "line five" in resumed_content
+
+    missing = f"/v1/tasks/{task.id}/attempts/1/logs/stream?stream=stderr&once=true"
+    unavailable = await client.get(missing, headers=HEADERS)
+    assert unavailable.status_code == 404
+    assert _error_code(unavailable) == "log_not_found"
+
+    invalid = await client.get(f"{url}&offset=-1", headers=HEADERS)
+    assert invalid.status_code == 422
+    assert _error_code(invalid) == "invalid_offset"
 
 
 async def test_task_cancel_is_idempotent_and_blocks_dependents(api) -> None:
