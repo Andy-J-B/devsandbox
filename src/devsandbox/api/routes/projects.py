@@ -2,26 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from typing import Any, Literal
 
 import yaml
 from fastapi import APIRouter, Query, Request
-from fastapi.responses import PlainTextResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from ...common.errors import InvalidTransition
 from ...common.types import ProjectStatus, RepoSource
-from ...db.repositories import ProjectRepo, TaskRepo
+from ...db.repositories import ProjectRepo
 from ...planner.models import Plan
 from ...planner.render import render_plan_markdown
 from ...spec.models import ProjectSpec, load_spec
 from ..errors import ApiError
 from ..queries import (
     load_project,
-    project_tasks,
+    project_task_summaries,
     project_view,
-    task_attempts,
-    task_summary,
 )
 from ..schemas import (
     ModeChangeRequest,
@@ -29,6 +28,7 @@ from ..schemas import (
     SubmitProjectRequest,
     TaskSummary,
 )
+from ..streaming import SSE_HEADERS, sse_frame
 from ._common import get_container
 
 router = APIRouter(tags=["projects"])
@@ -215,18 +215,75 @@ async def list_project_tasks(request: Request, project_id: str) -> list[TaskSumm
     container = get_container(request)
     async with container.session_factory() as session:
         project = await load_project(session, project_id)
-        tasks = await project_tasks(session, project)
-        result: list[TaskSummary] = []
-        for task in tasks:
-            attempts = await task_attempts(session, task.id)
-            dependencies = await container_task_dependencies(session, task.id)
-            result.append(task_summary(task, attempts=attempts, dependencies=dependencies))
-        return result
+        return await project_task_summaries(session, project)
 
 
-async def container_task_dependencies(session: AsyncSession, task_id: str) -> list[str]:
-    """Return dependency task ids through the task repository."""
-    return await TaskRepo(session).dependencies_for_task(task_id)
+@router.get("/projects/{project_id}/tasks/stream")
+async def stream_project_tasks(
+    request: Request,
+    project_id: str,
+    poll_seconds: float = 1.0,
+    once: bool = False,
+) -> StreamingResponse:
+    """Stream live task status for the project's active plan.
+
+    The first frame is always a ``snapshot`` containing the project row and
+    every task.  Later frames are ``project`` (project status/counts changed),
+    ``task`` (one task changed), or ``task.removed`` (a replan replaced the
+    active plan).  ``once=true`` emits the snapshot and closes, which keeps the
+    endpoint easy to exercise from tests and scripts.
+    """
+    if poll_seconds <= 0 or poll_seconds > 60:
+        raise ApiError(422, "invalid_poll", "poll_seconds must be in (0, 60]")
+    container = get_container(request)
+    async with container.session_factory() as session:
+        await load_project(session, project_id)
+
+    async def snapshot() -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[str]]:
+        async with container.session_factory() as session:
+            project = await load_project(session, project_id)
+            tasks = await project_task_summaries(session, project)
+            project_payload = (await project_view(session, project)).model_dump(mode="json")
+        task_payloads = {task.id: task.model_dump(mode="json") for task in tasks}
+        return project_payload, task_payloads, list(task_payloads)
+
+    async def generator() -> AsyncIterator[str]:
+        previous_project: dict[str, Any] | None = None
+        previous_tasks: dict[str, dict[str, Any]] = {}
+        first = True
+        while True:
+            project_payload, task_payloads, order = await snapshot()
+            if first:
+                yield sse_frame(
+                    {
+                        "project": project_payload,
+                        "tasks": [task_payloads[task_id] for task_id in order],
+                    },
+                    event="snapshot",
+                )
+                first = False
+            else:
+                if project_payload != previous_project:
+                    yield sse_frame(project_payload, event="project")
+                for task_id in order:
+                    payload = task_payloads[task_id]
+                    if previous_tasks.get(task_id) != payload:
+                        yield sse_frame(payload, event="task")
+                for removed in sorted(set(previous_tasks) - set(task_payloads)):
+                    yield sse_frame({"id": removed}, event="task.removed")
+            previous_project = project_payload
+            previous_tasks = task_payloads
+            if once:
+                return
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(poll_seconds)
+
+    return StreamingResponse(
+        generator(),
+        media_type="text/event-stream",
+        headers=SSE_HEADERS,
+    )
 
 
 __all__ = ["router"]

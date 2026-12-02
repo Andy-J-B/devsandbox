@@ -254,6 +254,21 @@ async def task_attempts(session: AsyncSession, task_id: str) -> list[AttemptMode
     return await AttemptRepo(session).list_for_task(task_id)
 
 
+async def project_task_summaries(
+    session: AsyncSession,
+    project: ProjectModel,
+) -> list[TaskSummary]:
+    """Return task rows for the project's active plan, with attempts and deps."""
+    tasks = await project_tasks(session, project)
+    repo = TaskRepo(session)
+    result: list[TaskSummary] = []
+    for task in tasks:
+        attempts = await task_attempts(session, task.id)
+        dependencies = await repo.dependencies_for_task(task.id)
+        result.append(task_summary(task, attempts=attempts, dependencies=dependencies))
+    return result
+
+
 def event_record(event: EventModel) -> EventRecord:
     """Convert an event row into its response."""
     return EventRecord(
@@ -278,6 +293,7 @@ __all__ = [
     "load_plan",
     "load_project",
     "load_task",
+    "project_task_summaries",
     "project_tasks",
     "project_view",
     "repo_source_label",

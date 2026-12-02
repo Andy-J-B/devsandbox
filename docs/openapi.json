@@ -4293,6 +4293,67 @@
         ]
       }
     },
+    "/v1/projects/{project_id}/tasks/stream": {
+      "get": {
+        "description": "Stream live task status for the project's active plan.\n\nThe first frame is always a ``snapshot`` containing the project row and\nevery task.  Later frames are ``project`` (project status/counts changed),\n``task`` (one task changed), or ``task.removed`` (a replan replaced the\nactive plan).  ``once=true`` emits the snapshot and closes, which keeps the\nendpoint easy to exercise from tests and scripts.",
+        "operationId": "stream_project_tasks_v1_projects__project_id__tasks_stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "poll_seconds",
+            "required": false,
+            "schema": {
+              "default": 1.0,
+              "title": "Poll Seconds",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "once",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Once",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Project Tasks",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/system/gc": {
       "post": {
         "description": "Run the retention garbage collector (``?dry_run=true`` to preview).",

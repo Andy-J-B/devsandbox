@@ -25,5 +25,7 @@ def test_openapi_documents_every_v1_route() -> None:
     assert "/v1/projects" in paths
     assert "/v1/projects/{project_id}/report" in paths
     assert "/v1/tasks/{task_id}/attempts/{attempt_number}/logs" in paths
+    assert "/v1/tasks/{task_id}/attempts/{attempt_number}/logs/stream" in paths
+    assert "/v1/projects/{project_id}/tasks/stream" in paths
     assert "/v1/system/status" in paths
     assert all(path.startswith("/v1/") for path in paths)

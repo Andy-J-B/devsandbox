@@ -757,6 +757,43 @@ async def test_attempt_log_stream_redacts_resumes_and_handles_missing_file(api) 
     assert _error_code(invalid) == "invalid_offset"
 
 
+async def test_task_status_stream_emits_project_snapshot(api) -> None:
+    client, container = api
+    spec = load_spec(spec_yaml(name="task-stream-demo"))
+    project, _, tasks = await seed_project(
+        container.session_factory,
+        spec,
+        keys=["t-a", "t-b"],
+        dependencies={"t-b": ["t-a"]},
+        statuses={"t-a": TaskStatus.RUNNING, "t-b": TaskStatus.READY},
+        project_status="executing",
+    )
+
+    async with client.stream(
+        "GET",
+        f"/v1/projects/{project.id}/tasks/stream?once=true",
+        headers=HEADERS,
+    ) as response:
+        assert response.status_code == 200
+        body = (await response.aread()).decode()
+    frames = _parse_sse(body)
+    assert len(frames) == 1
+    assert frames[0]["event"] == "snapshot"
+    snapshot = json.loads(frames[0]["data"])
+    assert snapshot["project"]["id"] == project.id
+    assert snapshot["project"]["status"] == "executing"
+    assert [task["key"] for task in snapshot["tasks"]] == ["t-a", "t-b"]
+    assert snapshot["tasks"][0]["status"] == "running"
+    assert snapshot["tasks"][1]["dependencies"] == [tasks["t-a"].id]
+
+    invalid = await client.get(
+        f"/v1/projects/{project.id}/tasks/stream?poll_seconds=0",
+        headers=HEADERS,
+    )
+    assert invalid.status_code == 422
+    assert _error_code(invalid) == "invalid_poll"
+
+
 async def test_task_cancel_is_idempotent_and_blocks_dependents(api) -> None:
     client, container = api
     spec = load_spec(spec_yaml(name="cancel-task-demo"))
