@@ -143,6 +143,16 @@ class SecurityPolicy:
         """Return whether pushing to remote is permitted."""
         return self._settings.security.allow_push
 
+    def pull_requests_allowed(self) -> bool:
+        """Return whether opening pull/merge requests is permitted.
+
+        PR creation is layered on top of push: the staging branch must be
+        mirrored to the remote first, so enabling PRs without ``allow_push``
+        is a configuration error (rejected at startup) and still fails closed
+        here for callers that construct settings directly.
+        """
+        return self._settings.pull_requests.enabled and self._settings.security.allow_push
+
     def autonomous_mode_allowed(self) -> bool:
         """Return whether projects may be escalated to autonomous mode."""
         return self._settings.security.allow_autonomous_mode

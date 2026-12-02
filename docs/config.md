@@ -47,6 +47,19 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
   - Allowlist entries without a port permit only ports 80/443; use
     `host:port` for anything else. Requests are intersected with this ceiling,
     so a project spec can narrow the list but never add a host.
+- `pull_requests`: policy-gated pull/merge request creation after a successful
+  staging push. `enabled` (default `false`; requires
+  `security.allow_push=true`), `provider` (`auto`, `github`, or `gitlab`;
+  `auto` detects the remote host), `api_base` (optional API root override for
+  self-hosted instances; must be HTTPS except for loopback development),
+  `token_ref` (required when enabled; names a `[secrets.<name>]` entry, host
+  env var, or mode-`600` file), `base_branch` (defaults to the project's main
+  branch), `draft` (GitHub draft PR / GitLab `Draft:` prefix), `title_template`
+  (placeholders `{project_name}`, `{project_id}`, `{head_branch}`,
+  `{base_branch}` only), and `timeout_seconds` (default `30`). The token value
+  is resolved through the normal secret provider and is never stored in config,
+  events, reports, or logs. DevSandbox opens at most one open PR/MR per staging
+  branch and never merges it. See [gitmgr.md](gitmgr.md#pull-request-creation).
 - `api`: `host` (default `127.0.0.1`), `port`, `token` (prefer the top-level
   `DEVSANDBOX_API_TOKEN` alias), `additional_tokens` (JSON list of old tokens
   kept valid during a rotation window; empty and duplicate entries are

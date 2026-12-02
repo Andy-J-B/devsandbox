@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import string
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..common.types import normalize_allowed_host
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class LimitsConfig(BaseModel):
@@ -181,6 +185,122 @@ class SecurityConfig(BaseModel):
     @classmethod
     def _normalize_allowlist_hosts(cls, value: list[str]) -> list[str]:
         return [normalize_allowed_host(entry) for entry in value]
+
+
+class PullRequestSettings(BaseModel):
+    """Policy-gated pull/merge request creation after a staging push.
+
+    This is operator policy, never project-spec input.  Enabling it requires
+    ``security.allow_push`` because a pull request can only be opened for a
+    branch that exists on the remote.  The API token is resolved through the
+    normal secret provider from ``[secrets.<name>]`` (or a host env var/file);
+    its value is never written to config, events, reports, or logs.
+
+    ``provider = "auto"`` detects GitHub/GitLab from the remote host.  Set it
+    explicitly for self-hosted instances and point ``api_base`` at the API root
+    (for GitHub Enterprise ``https://ghe.example/api/v3``, for GitLab
+    ``https://gitlab.example/api/v4``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    provider: Literal["auto", "github", "gitlab"] = "auto"
+    api_base: str | None = None
+    token_ref: str | None = None
+    # Target branch; defaults to the project's main branch.
+    base_branch: str | None = None
+    draft: bool = False
+    title_template: str = "DevSandbox: {project_name}"
+    timeout_seconds: float = 30.0
+
+    @field_validator("api_base")
+    @classmethod
+    def _api_base_is_safe(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().rstrip("/")
+        if not value:
+            raise ValueError("pull_requests.api_base must not be empty")
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"}:
+            raise ValueError("pull_requests.api_base must be an http(s) URL")
+        if not parts.hostname:
+            raise ValueError("pull_requests.api_base must include a host")
+        if parts.username or parts.password:
+            raise ValueError("pull_requests.api_base must not embed credentials")
+        if parts.query or parts.fragment:
+            raise ValueError("pull_requests.api_base must not include a query or fragment")
+        if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+            raise ValueError(
+                "pull_requests.api_base must use https (http is allowed only for loopback)"
+            )
+        return value
+
+    @field_validator("token_ref")
+    @classmethod
+    def _token_ref_not_empty(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("pull_requests.token_ref must not be empty")
+        return value
+
+    @field_validator("base_branch")
+    @classmethod
+    def _base_branch_valid(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if (
+            not value
+            or value.startswith("-")
+            or value.startswith("/")
+            or value.endswith("/")
+            or ".." in value
+            or any(character.isspace() for character in value)
+        ):
+            raise ValueError("pull_requests.base_branch must be a valid branch name")
+        return value
+
+    @field_validator("title_template")
+    @classmethod
+    def _title_template_valid(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("pull_requests.title_template must not be empty")
+        allowed = {"project_name", "project_id", "head_branch", "base_branch"}
+        try:
+            parsed = list(string.Formatter().parse(value))
+        except ValueError as exc:
+            raise ValueError(f"pull_requests.title_template is invalid: {exc}") from exc
+        for _literal, field_name, format_spec, conversion in parsed:
+            if field_name is None:
+                continue
+            if field_name not in allowed:
+                raise ValueError(
+                    "pull_requests.title_template may only use "
+                    f"{sorted(allowed)}; got {field_name!r}"
+                )
+            if format_spec or conversion:
+                raise ValueError(
+                    "pull_requests.title_template does not support format specs or conversions"
+                )
+        return value
+
+    @field_validator("timeout_seconds")
+    @classmethod
+    def _timeout_positive(cls, value: float) -> float:
+        if value <= 0.0:
+            raise ValueError("pull_requests.timeout_seconds must be > 0")
+        return value
+
+    @model_validator(mode="after")
+    def _enabled_requires_token(self) -> PullRequestSettings:
+        if self.enabled and not self.token_ref:
+            raise ValueError("pull_requests.token_ref is required when pull_requests is enabled")
+        return self
 
 
 class ModelBudget(BaseModel):
@@ -529,6 +649,7 @@ class DevSandboxSettings(BaseSettings):
     retries: RetriesConfig = RetriesConfig()
     git: GitSettings = GitSettings()
     security: SecurityConfig = SecurityConfig()
+    pull_requests: PullRequestSettings = PullRequestSettings()
     agent: AgentConfig = AgentConfig()
     planner: PlannerConfig = PlannerConfig()
     validation: ValidationSettings = ValidationSettings()
@@ -539,6 +660,15 @@ class DevSandboxSettings(BaseSettings):
     # nested ``DEVSANDBOX_API__TOKEN`` form is also supported.
     api_token: SecretStr | None = None
     secrets: dict[str, SecretRef] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _pull_requests_require_push(self) -> DevSandboxSettings:
+        if self.pull_requests.enabled and not self.security.allow_push:
+            raise ValueError(
+                "pull_requests.enabled requires security.allow_push=true "
+                "(the staging branch must exist on the remote before a PR can be opened)"
+            )
+        return self
 
     @property
     def effective_api_tokens(self) -> tuple[SecretStr, ...]:

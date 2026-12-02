@@ -14,6 +14,7 @@ from devsandbox.config.policy import SecurityPolicy, is_digest_pinned
 from devsandbox.config.settings import (
     AgentConfig,
     DevSandboxSettings,
+    PullRequestSettings,
     RetriesConfig,
     SecurityConfig,
     ValidationSettings,
@@ -48,6 +49,70 @@ def test_settings_rejects_negative_retries() -> None:
 def test_policy_allows_push_only_when_configured() -> None:
     policy = SecurityPolicy(DevSandboxSettings())
     assert policy.push_allowed() is False
+
+
+def _pull_request_settings(**overrides: object) -> PullRequestSettings:
+    values: dict[str, object] = {"enabled": True, "token_ref": "github_token"}
+    values.update(overrides)
+    return PullRequestSettings(**values)  # type: ignore[arg-type]
+
+
+def test_pull_requests_disabled_by_default() -> None:
+    settings = DevSandboxSettings()
+    assert settings.pull_requests.enabled is False
+    assert SecurityPolicy(settings).pull_requests_allowed() is False
+
+
+def test_pull_requests_require_push_and_token() -> None:
+    with pytest.raises(ValidationError, match=r"security\.allow_push"):
+        DevSandboxSettings(pull_requests=_pull_request_settings())
+
+    with pytest.raises(ValidationError, match="token_ref"):
+        DevSandboxSettings(
+            security=SecurityConfig(allow_push=True),
+            pull_requests=PullRequestSettings(enabled=True),
+        )
+
+
+def test_pull_requests_allowed_only_after_push_is_enabled() -> None:
+    settings = DevSandboxSettings(
+        security=SecurityConfig(allow_push=True),
+        pull_requests=_pull_request_settings(provider="github"),
+    )
+    assert SecurityPolicy(settings).pull_requests_allowed() is True
+
+
+def test_pull_request_api_base_must_be_safe() -> None:
+    assert (
+        _pull_request_settings(api_base="https://ghe.example/api/v3/").api_base
+        == "https://ghe.example/api/v3"
+    )
+    assert _pull_request_settings(api_base="http://127.0.0.1:8080/api/v4").api_base is not None
+    for value in (
+        "http://github.example/api",
+        "https://user:pass@github.example/api",
+        "https://github.example/api?token=x",
+        "ftp://github.example/api",
+        "not-a-url",
+    ):
+        with pytest.raises(ValidationError):
+            _pull_request_settings(api_base=value)
+
+
+def test_pull_request_title_template_is_restricted() -> None:
+    assert (
+        _pull_request_settings(title_template="{project_name} ({project_id})").title_template
+        == "{project_name} ({project_id})"
+    )
+    for value in ("", "{unknown}", "{project_name.__class__}", "ok {project_name!r}"):
+        with pytest.raises(ValidationError):
+            _pull_request_settings(title_template=value)
+
+
+def test_pull_request_base_branch_is_validated() -> None:
+    with pytest.raises(ValidationError):
+        _pull_request_settings(base_branch="bad branch")
+    assert _pull_request_settings(base_branch="release/1.0").base_branch == "release/1.0"
 
 
 def test_agent_image_defaults_and_can_be_overridden() -> None:
