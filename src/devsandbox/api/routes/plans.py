@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import PlainTextResponse
 
-from ...planner.models import Plan, PlanPatch
+from ...planner.models import Plan, PlanDiff, PlanPatch
 from ...planner.render import render_plan_markdown
 from ..queries import load_plan
 from ..schemas import ApproveRequest, RejectRequest, ReorderRequest
@@ -50,6 +50,18 @@ async def reorder_plan(request: Request, plan_id: str, body: ReorderRequest) -> 
         return plan
 
 
+@router.get("/plans/{plan_id}/diff", response_model=PlanDiff)
+async def diff_plan(
+    request: Request,
+    plan_id: str,
+    against: str | None = Query(default=None),
+) -> PlanDiff:
+    """Diff a plan against its predecessor (or an explicit ``against`` plan)."""
+    container = get_container(request)
+    async with container.session_factory() as session:
+        return await container.plan_services(session).diff_plan(plan_id, against)
+
+
 @router.post("/plans/{plan_id}/approve", response_model=Plan)
 async def approve_plan(
     request: Request,
@@ -57,11 +69,19 @@ async def approve_plan(
     body: ApproveRequest | None = None,
 ) -> Plan:
     container = get_container(request)
-    approver = body.approver if body is not None else "user"
+    body = body or ApproveRequest()
     async with container.session_factory() as session:
         plan_model = await load_plan(session, plan_id)
         project_id = plan_model.project_id
-    return await container.projects.approve_plan(project_id, plan_id, approver=approver)
+    return await container.projects.approve_plan(
+        project_id,
+        plan_id,
+        approver=body.approver,
+        note=body.note,
+        conditions=body.conditions,
+        acknowledge_warnings=body.acknowledge_warnings,
+        expected_version=body.expected_version,
+    )
 
 
 @router.post("/plans/{plan_id}/reject", response_model=Plan)

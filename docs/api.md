@@ -89,7 +89,8 @@ All paths are prefixed with `/v1` except the two health probes.
 | `GET` | `/plans/{plan_id}` | Full plan with tasks/dependencies/issues; `?format=markdown` renders it. |
 | `PATCH` | `/plans/{plan_id}` | `PlanPatch` edit of task fields/order; the graph is revalidated. |
 | `POST` | `/plans/{plan_id}/reorder` | `{"order": ["task-key", ...]}`; presentation order only, dependencies are unchanged. |
-| `POST` | `/plans/{plan_id}/approve` | Optional `{"approver": "alice"}`; activates the plan and starts execution. |
+| `GET` | `/plans/{plan_id}/diff` | Diff against the previous version; `?against=PLAN_ID` selects an explicit plan. |
+| `POST` | `/plans/{plan_id}/approve` | Optional `{"approver", "note", "conditions", "acknowledge_warnings", "expected_version"}`. Warnings require acknowledgement (`409 plan_approval_required`); `expected_version` rejects stale approvals. |
 | `POST` | `/plans/{plan_id}/reject` | Optional `{"reason": "..."}`; the project stays `AWAITING_APPROVAL` so a new plan can be requested. |
 
 ### Tasks, attempts, and logs

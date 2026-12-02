@@ -58,9 +58,13 @@ class ModeChangeRequest(BaseModel):
 
 
 class ApproveRequest(BaseModel):
-    """Plan approval metadata."""
+    """Plan approval metadata and warning acknowledgement."""
 
     approver: str = "user"
+    note: str | None = None
+    conditions: list[str] = Field(default_factory=list)
+    acknowledge_warnings: bool = False
+    expected_version: int | None = None
 
 
 class RejectRequest(BaseModel):

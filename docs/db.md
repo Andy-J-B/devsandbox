@@ -30,6 +30,7 @@ systemd unit and container image both rely on this behavior; see
 - `upgrade head → downgrade base → upgrade head` on a clean PostgreSQL schema;
 - `0007 → 0006 → 0007` (the reversible task-pause column);
 - `0008 → 0007 → 0008` (the reversible task presentation-order column);
+- `0009 → 0008 → 0009` (the reversible plan approval note/conditions/acknowledgement columns);
 - a downgrade against an empty schema is a harmless no-op;
 - idempotent startup upgrades and advisory-lock timeout behavior.
 

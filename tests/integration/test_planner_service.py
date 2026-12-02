@@ -8,6 +8,7 @@ from tests.fakes.planner import FakePlanner
 from tests.planner_helpers import make_draft, make_spec
 
 from devsandbox.common.errors import (
+    PlanApprovalRequired,
     PlanLimitError,
     PlanStateError,
     PlanValidationError,
@@ -16,7 +17,7 @@ from devsandbox.common.errors import (
 from devsandbox.common.ids import TaskId
 from devsandbox.common.types import CheckSpec, RepoSource, TaskStatus, TokenUsage
 from devsandbox.config.policy import SecurityPolicy
-from devsandbox.db.models import CostEntryModel, ProjectModel, TaskModel
+from devsandbox.db.models import CostEntryModel, EventModel, ProjectModel, TaskModel
 from devsandbox.db.repositories.plan_repo import PlanRepo
 from devsandbox.db.repositories.task_repo import TaskRepo
 from devsandbox.planner.models import Plan, PlanPatch, PlanStatus, ProposedPlan
@@ -191,6 +192,59 @@ async def test_autonomous_mode_auto_approves(db_session, settings) -> None:
     assert project.active_plan_id == plan.id
 
 
+async def test_approve_requires_warning_acknowledgement_and_records_metadata(
+    db_session, settings
+) -> None:
+    await _project(db_session)
+    planner = FakePlanner([_proposed(make_draft("task-a"), make_draft("task-b"))])
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+    assert plan.warnings
+
+    with pytest.raises(PlanApprovalRequired, match="warning"):
+        await service.approve_plan(plan.id, approver="human")
+
+    approved = await service.approve_plan(
+        plan.id,
+        approver="human",
+        note="ship api_key=supersecret",
+        conditions=["run focused tests", "token=abcdef123"],
+        acknowledge_warnings=True,
+    )
+    assert approved.status == PlanStatus.ACTIVE
+    assert approved.warnings_acknowledged is True
+    assert approved.approval_note == "ship [REDACTED]"
+    assert approved.approval_conditions == ["run focused tests", "[REDACTED]"]
+
+    stored = await PlanRepo(db_session).get(plan.id)
+    assert stored is not None
+    assert stored.approval_note == "ship [REDACTED]"
+    assert stored.approval_conditions_json == ["run focused tests", "[REDACTED]"]
+    assert stored.warnings_acknowledged is True
+
+    result = await db_session.execute(select(EventModel).where(EventModel.type == "plan.approved"))
+    event = list(result.scalars().all())[-1]
+    assert event.payload_json is not None
+    assert event.payload_json["warnings_acknowledged"] is True
+    assert event.payload_json["conditions"] == ["run focused tests", "[REDACTED]"]
+
+
+async def test_approve_expected_version_guard(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner([_proposed(make_draft("task-a"))])
+    service = _service(db_session, settings, planner)
+    plan = await service.create_plan("proj-1")
+
+    with pytest.raises(PlanStateError, match="expected version"):
+        await service.approve_plan(plan.id, approver="human", expected_version=99)
+    stored = await PlanRepo(db_session).get(plan.id)
+    assert stored is not None
+    assert stored.status == "proposed"
+
+    approved = await service.approve_plan(plan.id, approver="human", expected_version=1)
+    assert approved.status == PlanStatus.ACTIVE
+
+
 async def test_edit_plan_revalidates(db_session, settings) -> None:
     await _project(db_session)
     planner = FakePlanner([_proposed(make_draft("task-a"))])
@@ -273,7 +327,7 @@ async def test_reorder_rejected_after_approval(db_session, settings) -> None:
     planner = FakePlanner([_proposed(make_draft("task-a"), make_draft("task-b"))])
     service = _service(db_session, settings, planner)
     plan = await service.create_plan("proj-1")
-    await service.approve_plan(plan.id, approver="human")
+    await service.approve_plan(plan.id, approver="human", acknowledge_warnings=True)
 
     with pytest.raises(PlanStateError):
         await service.reorder_plan(plan.id, ["task-b", "task-a"])
@@ -365,6 +419,32 @@ async def test_replan_cannot_widen_policy(db_session, settings) -> None:
     assert task.resource_profile_json["memory_mb"] <= SecurityPolicy(settings).MAX_MEMORY_MB
     assert task.timeout_seconds <= settings.planner.max_task_timeout_seconds
     assert task.max_retries <= settings.retries.default_max_retries
+
+
+async def test_diff_plan_defaults_to_previous_version(db_session, settings) -> None:
+    await _project(db_session)
+    planner = FakePlanner(
+        [
+            _proposed(make_draft("task-a")),
+            _proposed(make_draft("task-b")),
+        ]
+    )
+    service = _service(db_session, settings, planner)
+    first = await service.create_plan("proj-1")
+    second = await service.create_plan("proj-1")
+
+    diff = await service.diff_plan(second.id)
+    assert diff.version_from == first.version == 1
+    assert diff.version_to == second.version == 2
+    assert diff.added == ["task-b"]
+    assert diff.removed == ["task-a"]
+
+    explicit = await service.diff_plan(second.id, against_id=first.id)
+    assert explicit.added == ["task-b"]
+    assert explicit.removed == ["task-a"]
+
+    with pytest.raises(PlanStateError, match="no previous"):
+        await service.diff_plan(first.id)
 
 
 async def test_plan_diff(db_session, settings) -> None:

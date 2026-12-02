@@ -190,12 +190,35 @@ class ApiClient:
     async def plan_markdown(self, plan_id: str) -> str:
         return await self._text(f"/v1/plans/{plan_id}", params={"format": "markdown"})
 
-    async def approve_plan(self, plan_id: str, *, approver: str = "user") -> dict[str, Any]:
+    async def approve_plan(
+        self,
+        plan_id: str,
+        *,
+        approver: str = "user",
+        note: str | None = None,
+        conditions: list[str] | None = None,
+        acknowledge_warnings: bool = False,
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "approver": approver,
+            "conditions": list(conditions or []),
+            "acknowledge_warnings": acknowledge_warnings,
+        }
+        if note is not None:
+            body["note"] = note
+        if expected_version is not None:
+            body["expected_version"] = expected_version
         value = await self._request(
             "POST",
             f"/v1/plans/{plan_id}/approve",
-            json_body={"approver": approver},
+            json_body=body,
         )
+        return value if isinstance(value, dict) else {}
+
+    async def plan_diff(self, plan_id: str, *, against: str | None = None) -> dict[str, Any]:
+        params = {"against": against} if against else None
+        value = await self._request("GET", f"/v1/plans/{plan_id}/diff", params=params)
         return value if isinstance(value, dict) else {}
 
     async def reject_plan(self, plan_id: str, *, reason: str) -> dict[str, Any]:

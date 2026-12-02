@@ -71,6 +71,13 @@ def render_plan_markdown(plan: Plan | ProposedPlan) -> str:
         )
         if plan.approved_by:
             lines.append(f"- **Approved by:** `{plan.approved_by}`")
+        if plan.approval_note:
+            lines.append(f"- **Approval note:** {plan.approval_note}")
+        if plan.approval_conditions:
+            lines.append("- **Approval conditions:**")
+            lines.extend(f"  - {condition}" for condition in plan.approval_conditions)
+        if plan.warnings_acknowledged:
+            lines.append("- **Warnings acknowledged:** yes")
         lines.append("")
     if plan.rationale:
         lines.extend(["## Rationale", "", plan.rationale, ""])

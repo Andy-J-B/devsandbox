@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..common.errors import (
     ConfigError,
+    PlanApprovalRequired,
     PlanLimitError,
     PlanNotFoundError,
     PlanStateError,
@@ -22,6 +23,7 @@ from ..common.errors import (
     ProjectNotFoundError,
 )
 from ..common.ids import new_plan_id, new_task_id
+from ..common.redaction import redact
 from ..common.time import utcnow
 from ..common.types import (
     CheckSpec,
@@ -140,7 +142,12 @@ class PlanService:
             )
             return plan
         if project.mode == ProjectMode.AUTONOMOUS.value and self.auto_approve:
-            return await self.approve_plan(plan_id, approver="autonomous")
+            return await self.approve_plan(
+                plan_id,
+                approver="autonomous",
+                note="auto-approved in autonomous mode",
+                acknowledge_warnings=True,
+            )
         return plan
 
     # -------------------------------------------------------------- retrieval
@@ -155,9 +162,28 @@ class PlanService:
         return [self._to_plan(model, await self._load_plan_drafts(model.id)) for model in models]
 
     # ----------------------------------------------------------------- approve
-    async def approve_plan(self, plan_id: str, approver: str) -> Plan:
-        """Activate a proposed plan after a final validation and policy check."""
+    async def approve_plan(
+        self,
+        plan_id: str,
+        approver: str,
+        *,
+        note: str | None = None,
+        conditions: list[str] | None = None,
+        acknowledge_warnings: bool = False,
+        expected_version: int | None = None,
+    ) -> Plan:
+        """Activate a proposed plan after a final validation and policy check.
+
+        Graph warnings do not block activation, but the approver must opt in
+        with ``acknowledge_warnings``.  ``expected_version`` is an optional
+        optimistic guard for approval forms rendered before the plan changed.
+        """
         plan_model = await self._get_plan(plan_id)
+        if expected_version is not None and plan_model.version != expected_version:
+            raise PlanStateError(
+                f"plan {plan_id} is version {plan_model.version}, "
+                f"not expected version {expected_version}"
+            )
         if plan_model.status != _PROPOSED:
             raise PlanStateError(
                 f"plan {plan_id} is {plan_model.status}, only proposed plans can be approved"
@@ -167,12 +193,18 @@ class PlanService:
         tasks = await self._load_plan_drafts(plan_id)
         issues = validate_graph(tasks, limits=self._limits(spec))
         errors = [issue for issue in issues if issue.is_error]
+        warnings = [issue for issue in issues if not issue.is_error]
         if errors:
             plan_model.status = _REJECTED
             plan_model.issues_json = [issue.model_dump(mode="json") for issue in issues]
             await self.session.flush()
             raise PlanValidationError(
                 f"plan {plan_id} has {len(errors)} validation error(s) and cannot be activated"
+            )
+        if warnings and not acknowledge_warnings:
+            raise PlanApprovalRequired(
+                f"plan {plan_id} has {len(warnings)} warning(s); "
+                "review them and pass acknowledge_warnings to approve"
             )
         self._assert_policy_compliant(tasks)
 
@@ -185,16 +217,29 @@ class PlanService:
                 payload={"plan_id": previous.id, "replaced_by": plan_id},
             )
 
+        safe_note = str(redact(note)) if note else None
+        safe_conditions = [str(redact(condition)) for condition in (conditions or [])]
         plan_model.status = _ACTIVE
         plan_model.approved_by = approver
         plan_model.approved_at = utcnow()
+        plan_model.approval_note = safe_note
+        plan_model.approval_conditions_json = safe_conditions
+        plan_model.warnings_acknowledged = acknowledge_warnings
         plan_model.issues_json = [issue.model_dump(mode="json") for issue in issues]
         project.active_plan_id = plan_model.id
         await self.session.flush()
         await self._event(
             project.id,
             "plan.approved",
-            payload={"plan_id": plan_id, "approver": approver, "version": plan_model.version},
+            payload={
+                "plan_id": plan_id,
+                "approver": approver,
+                "version": plan_model.version,
+                "warnings": len(warnings),
+                "warnings_acknowledged": acknowledge_warnings,
+                "note": safe_note,
+                "conditions": safe_conditions,
+            },
         )
         return self._to_plan(plan_model, tasks)
 
@@ -339,10 +384,27 @@ class PlanService:
         if errors:
             return plan
         if project.mode == ProjectMode.AUTONOMOUS.value and self.auto_approve:
-            return await self.approve_plan(plan_id, approver="autonomous")
+            return await self.approve_plan(
+                plan_id,
+                approver="autonomous",
+                note="auto-approved in autonomous mode",
+                acknowledge_warnings=True,
+            )
         return plan
 
     # -------------------------------------------------------------------- diff
+    async def diff_plan(self, plan_id: str, against_id: str | None = None) -> PlanDiff:
+        """Diff a plan against an explicit version or its predecessor."""
+        plan = await self.get_plan(plan_id)
+        if against_id is not None:
+            against = await self.get_plan(against_id)
+        else:
+            previous = await self.plans.previous_for_project(plan.project_id, plan.version)
+            if previous is None:
+                raise PlanStateError(f"plan {plan_id} has no previous plan version to diff against")
+            against = self._to_plan(previous, await self._load_plan_drafts(previous.id))
+        return self.plan_diff(against, plan)
+
     @staticmethod
     def plan_diff(old: Plan | ProposedPlan, new: Plan | ProposedPlan) -> PlanDiff:
         """Return a structured diff between two plans."""
@@ -580,6 +642,9 @@ class PlanService:
             issues=issues,
             approved_by=model.approved_by,
             approved_at=model.approved_at,
+            approval_note=model.approval_note,
+            approval_conditions=list(model.approval_conditions_json or []),
+            warnings_acknowledged=bool(model.warnings_acknowledged),
             rejection_reason=model.rejection_reason,
         )
 

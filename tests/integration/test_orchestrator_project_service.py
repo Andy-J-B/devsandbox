@@ -59,7 +59,9 @@ async def test_supervised_lifecycle_waits_for_approval(db_engine, settings) -> N
         tasks = await TaskRepo(session).list_for_project("proj-1")
     assert tasks and all(TaskStatus(row.status) is TaskStatus.PENDING for row in tasks)
 
-    approved = await service.approve_plan("proj-1", plan.id, approver="user")
+    approved = await service.approve_plan(
+        "proj-1", plan.id, approver="user", acknowledge_warnings=True
+    )
     assert approved.status.value == "active"
     assert await _project_status(maker) is ProjectStatus.EXECUTING
 

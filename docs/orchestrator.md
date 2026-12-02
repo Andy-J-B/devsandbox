@@ -70,7 +70,8 @@ derived from task rows.
 - `plan()` moves `ANALYZING → PLANNING` and asks the planner for a task graph.
   Supervised projects stop at `AWAITING_APPROVAL`; autonomous projects
   auto-approve and go straight to `EXECUTING`.
-- `approve_plan()` activates the plan and moves `AWAITING_APPROVAL → EXECUTING`
+- `approve_plan()` activates the plan (after warning acknowledgement when
+  needed) and moves `AWAITING_APPROVAL → EXECUTING`
 - `start/pause/resume/cancel` are persisted commands; pause is idempotent,
   resume is a no-op unless the project is paused, and cancel transitions every
   non-terminal task to `CANCELLED`.

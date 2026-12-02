@@ -107,8 +107,11 @@ await service.approve_plan(plan.id, approver="alice")
   never become active.
 - `approve_plan` only accepts `proposed` plans, re-validates, enforces the
   security policy, supersedes the previous active plan, updates
-  `projects.active_plan_id`, and emits audit events. Autonomous projects
-  auto-approve only after the same checks.
+  `projects.active_plan_id`, and emits audit events. Graph warnings require an
+  explicit `acknowledge_warnings=True` (otherwise `PlanApprovalRequired`).
+  Approvals can carry a redacted `note` and `conditions`; an optional
+  `expected_version` rejects stale approval forms. Autonomous projects
+  auto-approve and acknowledge warnings only after the same checks.
 - `edit_plan` accepts a `PlanPatch` (full replacement, key-based upsert/remove,
   and an optional `order` permutation) and re-validates before approval.
   `order` is presentation-only: dependency edges still determine execution, and
@@ -121,6 +124,8 @@ await service.approve_plan(plan.id, approver="alice")
   regenerates the remaining work with failure context, re-applies policy, and
   is bounded by `planner.max_replans` in autonomous mode.
 - `plan_diff` reports added/removed/changed tasks and dependency changes.
+- `diff_plan(plan_id, against_id=None)` loads a plan and compares it with an
+  explicit version or the immediately preceding version of the same project.
 
 The service flushes but does not commit; callers own the transaction boundary
 (see `db.session.unit_of_work`).
@@ -186,9 +191,10 @@ Resource, timeout, and retry values can only be narrowed by the spec/planner;
 
 ## Presentation
 
-`render_plan_markdown(plan)` includes rationale, assumptions, risks, an ASCII
-dependency forest, per-task success criteria, checks, resources, and validation
-issues. `render_plan_json(plan)` emits stable pretty JSON for the API/CLI.
+`render_plan_markdown(plan)` includes rationale, assumptions, risks, approval
+notes/conditions, an ASCII dependency forest, per-task success criteria, checks,
+resources, and validation issues. `render_plan_json(plan)` emits stable pretty
+JSON for the API/CLI.
 
 ## Testing
 

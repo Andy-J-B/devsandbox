@@ -118,6 +118,9 @@ class Plan(BaseModel):
     issues: list[GraphIssue] = Field(default_factory=list)
     approved_by: str | None = None
     approved_at: datetime | None = None
+    approval_note: str | None = None
+    approval_conditions: list[str] = Field(default_factory=list)
+    warnings_acknowledged: bool = False
     rejection_reason: str | None = None
 
     @property

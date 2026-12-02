@@ -397,6 +397,84 @@ async def test_plan_edit_revalidates(api) -> None:
     assert patched.json()["tasks"][0]["title"] == "Edited title"
 
 
+async def test_approve_requires_acknowledgement_and_records_metadata(api) -> None:
+    client, _ = api
+    project = await _submit(client, name="approval-demo")
+    plan = (await client.post(f"/v1/projects/{project['id']}/plans", headers=HEADERS)).json()
+    task = plan["tasks"][0]
+    second = {**task, "key": "second-task", "title": "Second task"}
+    patched = await client.patch(
+        f"/v1/plans/{plan['id']}",
+        headers=HEADERS,
+        json={"tasks": [task, second]},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["issues"]
+
+    denied = await client.post(
+        f"/v1/plans/{plan['id']}/approve",
+        headers=HEADERS,
+        json={"approver": "tester"},
+    )
+    assert denied.status_code == 409
+    assert _error_code(denied) == "plan_approval_required"
+
+    stale = await client.post(
+        f"/v1/plans/{plan['id']}/approve",
+        headers=HEADERS,
+        json={"expected_version": 99, "acknowledge_warnings": True},
+    )
+    assert stale.status_code == 409
+    assert _error_code(stale) == "plan_state"
+
+    approved = await client.post(
+        f"/v1/plans/{plan['id']}/approve",
+        headers=HEADERS,
+        json={
+            "approver": "tester",
+            "note": "ship api_key=supersecret",
+            "conditions": ["run focused tests", "token=abcdef123"],
+            "acknowledge_warnings": True,
+            "expected_version": 1,
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    body = approved.json()
+    assert body["status"] == "active"
+    assert body["warnings_acknowledged"] is True
+    assert body["approval_note"] == "ship [REDACTED]"
+    assert body["approval_conditions"] == ["run focused tests", "[REDACTED]"]
+
+
+async def test_plan_diff_endpoint(api) -> None:
+    client, container = api
+    project = await _submit(client, name="diff-demo")
+    first = (await client.post(f"/v1/projects/{project['id']}/plans", headers=HEADERS)).json()
+
+    async with container.session_factory() as session:
+        service = container.plan_services(session)
+        second = await service.create_plan(project["id"])
+        await session.commit()
+
+    diff = await client.get(f"/v1/plans/{second.id}/diff", headers=HEADERS)
+    assert diff.status_code == 200, diff.text
+    body = diff.json()
+    assert body["version_from"] == 1
+    assert body["version_to"] == 2
+
+    explicit = await client.get(
+        f"/v1/plans/{second.id}/diff",
+        params={"against": first["id"]},
+        headers=HEADERS,
+    )
+    assert explicit.status_code == 200, explicit.text
+    assert explicit.json()["version_from"] == 1
+
+    missing = await client.get(f"/v1/plans/{first['id']}/diff", headers=HEADERS)
+    assert missing.status_code == 409
+    assert _error_code(missing) == "plan_state"
+
+
 async def test_reorder_plan_endpoint_persists_order(api) -> None:
     client, _ = api
     project = await _submit(client, name="reorder-demo")

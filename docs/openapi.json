@@ -2,12 +2,46 @@
   "components": {
     "schemas": {
       "ApproveRequest": {
-        "description": "Plan approval metadata.",
+        "description": "Plan approval metadata and warning acknowledgement.",
         "properties": {
+          "acknowledge_warnings": {
+            "default": false,
+            "title": "Acknowledge Warnings",
+            "type": "boolean"
+          },
           "approver": {
             "default": "user",
             "title": "Approver",
             "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "title": "ApproveRequest",
@@ -1111,6 +1145,24 @@
       "Plan": {
         "description": "A persisted, versioned task graph.",
         "properties": {
+          "approval_conditions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approval Conditions",
+            "type": "array"
+          },
+          "approval_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Note"
+          },
           "approved_at": {
             "anyOf": [
               {
@@ -1209,6 +1261,11 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "warnings_acknowledged": {
+            "default": false,
+            "title": "Warnings Acknowledged",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1216,6 +1273,75 @@
           "version"
         ],
         "title": "Plan",
+        "type": "object"
+      },
+      "PlanDiff": {
+        "description": "Human-readable difference between two plans.",
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "dependency_changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dependency Changes",
+            "type": "array"
+          },
+          "rationale_changed": {
+            "default": false,
+            "title": "Rationale Changed",
+            "type": "boolean"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "task_diffs": {
+            "items": {
+              "$ref": "#/components/schemas/TaskDiff"
+            },
+            "title": "Task Diffs",
+            "type": "array"
+          },
+          "version_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version From"
+          },
+          "version_to": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version To"
+          }
+        },
+        "title": "PlanDiff",
         "type": "object"
       },
       "PlanPatch": {
@@ -2791,6 +2917,37 @@
         "title": "TaskDetail",
         "type": "object"
       },
+      "TaskDiff": {
+        "description": "Difference for a single task key between two plans.",
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "change"
+        ],
+        "title": "TaskDiff",
+        "type": "object"
+      },
       "TaskDraft": {
         "additionalProperties": false,
         "description": "A task draft produced by a planner before it is persisted.",
@@ -3261,6 +3418,65 @@
           }
         },
         "summary": "Approve Plan",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/v1/plans/{plan_id}/diff": {
+      "get": {
+        "description": "Diff a plan against its predecessor (or an explicit ``against`` plan).",
+        "operationId": "diff_plan_v1_plans__plan_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "against",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Against"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Plan",
         "tags": [
           "plans"
         ]

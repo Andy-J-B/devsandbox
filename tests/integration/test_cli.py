@@ -75,6 +75,7 @@ def test_help_lists_commands(cli_settings) -> None:
         "show-plan",
         "edit-plan",
         "reorder-plan",
+        "plan-diff",
         "approve",
         "start",
         "status",
@@ -206,6 +207,82 @@ def test_full_supervised_flow(cli_settings, tmp_path) -> None:
     json_report = _invoke("--local", "--json", "report", project_id)
     assert json_report.exit_code == 0
     assert _json(json_report)["header"]["project_id"] == project_id
+
+
+def test_approve_records_note_conditions_and_warning_acknowledgement(
+    cli_settings, tmp_path
+) -> None:
+    spec = _write_spec(tmp_path, name="approval-flags")
+    project_id = _json(_invoke("--local", "--json", "submit", str(spec)))["id"]
+    plan = _json(_invoke("--local", "--json", "plan", project_id))
+    plan_id = plan["id"]
+
+    first_task = plan["tasks"][0]
+    second_task = {**first_task, "key": "second-task", "title": "Second task"}
+    patch_file = tmp_path / "patch.json"
+    patch_file.write_text(
+        json.dumps({"tasks": [first_task, second_task]}),
+        encoding="utf-8",
+    )
+    patched = _invoke("--local", "--json", "edit-plan", plan_id, "--file", str(patch_file))
+    assert patched.exit_code == 0, patched.stdout
+    assert _json(patched)["issues"]
+
+    denied = _invoke("--local", "approve", plan_id)
+    assert denied.exit_code == 2
+    combined = denied.stdout + denied.stderr
+    assert "acknowledge_warnings" in combined
+
+    approved = _invoke(
+        "--local",
+        "--json",
+        "approve",
+        plan_id,
+        "--note",
+        "ship api_key=supersecret",
+        "--condition",
+        "run focused tests",
+        "--condition",
+        "token=abcdef123",
+        "--acknowledge-warnings",
+        "--expected-version",
+        "1",
+    )
+    assert approved.exit_code == 0, approved.stdout
+    payload = _json(approved)
+    assert payload["warnings_acknowledged"] is True
+    assert payload["approval_note"] == "ship [REDACTED]"
+    assert payload["approval_conditions"] == ["run focused tests", "[REDACTED]"]
+
+
+def test_plan_diff_command(cli_settings, tmp_path) -> None:
+    spec = _write_spec(tmp_path, name="diff-command")
+    project_id = _json(_invoke("--local", "--json", "submit", str(spec)))["id"]
+    first = _json(_invoke("--local", "--json", "plan", project_id))
+
+    async def _second_plan():
+        engine = create_async_engine(cli_settings.database_url)
+        maker = async_sessionmaker(bind=engine, expire_on_commit=False)
+        try:
+            async with maker() as session:
+                container = make_container(settings=cli_settings, session_factory=maker)
+                plan = await container.plan_services(session).create_plan(project_id)
+                await session.commit()
+                return plan.id
+        finally:
+            await engine.dispose()
+
+    second_id = asyncio.run(_second_plan())
+
+    result = _invoke("--local", "--json", "plan-diff", second_id)
+    assert result.exit_code == 0, result.stdout
+    diff = _json(result)
+    assert diff["version_from"] == 1
+    assert diff["version_to"] == 2
+
+    explicit = _invoke("--local", "--json", "plan-diff", second_id, "--against", first["id"])
+    assert explicit.exit_code == 0, explicit.stdout
+    assert _json(explicit)["version_from"] == 1
 
 
 def test_cancelled_project_exits_non_zero(cli_settings, tmp_path) -> None:

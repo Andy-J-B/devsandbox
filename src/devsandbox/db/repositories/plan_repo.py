@@ -54,6 +54,16 @@ class PlanRepo:
         )
         return result.scalar_one_or_none()
 
+    async def previous_for_project(self, project_id: str, version: int) -> PlanModel | None:
+        """Return the newest plan version below ``version`` for a project."""
+        result = await self.session.execute(
+            select(PlanModel)
+            .where(PlanModel.project_id == project_id, PlanModel.version < version)
+            .order_by(PlanModel.version.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def next_version(self, project_id: str) -> int:
         """Return the next plan version number for a project."""
         result = await self.session.execute(

@@ -237,7 +237,17 @@ class ProjectService:
         return plan
 
     # ----------------------------------------------------------------- approve
-    async def approve_plan(self, project_id: str, plan_id: str, *, approver: str = "user") -> Plan:
+    async def approve_plan(
+        self,
+        project_id: str,
+        plan_id: str,
+        *,
+        approver: str = "user",
+        note: str | None = None,
+        conditions: list[str] | None = None,
+        acknowledge_warnings: bool = False,
+        expected_version: int | None = None,
+    ) -> Plan:
         """Approve a proposed plan and move the project into ``EXECUTING``."""
         async with self._session_factory() as session:
             project = await ProjectRepo(session, is_legal_project).get(project_id)
@@ -248,7 +258,14 @@ class ProjectService:
                     f"project {project_id} is {project.status}, not awaiting approval"
                 )
             service = self._plan_service(session)
-            plan = await service.approve_plan(plan_id, approver=approver)
+            plan = await service.approve_plan(
+                plan_id,
+                approver=approver,
+                note=note,
+                conditions=conditions,
+                acknowledge_warnings=acknowledge_warnings,
+                expected_version=expected_version,
+            )
             await session.commit()
         await self._transition_project(
             project_id,
@@ -258,11 +275,19 @@ class ProjectService:
             active_plan_id=plan_id,
         )
         async with self._session_factory() as session:
+            payload: dict[str, Any] = {
+                "plan_id": plan_id,
+                "approver": approver,
+                "warnings_acknowledged": plan.warnings_acknowledged,
+                "conditions": len(plan.approval_conditions),
+            }
+            if plan.approval_note:
+                payload["note"] = plan.approval_note
             await events.emit_event(
                 session,
                 project_id=project_id,
                 event_type=events.PROJECT_APPROVED,
-                payload={"plan_id": plan_id, "approver": approver},
+                payload=payload,
             )
             await session.commit()
         return plan

@@ -166,6 +166,22 @@ def _print_plan(plan: dict[str, Any]) -> None:
                 console.print(f"- {level}: {issue.get('message', issue)}")
 
 
+def _print_plan_diff(diff: dict[str, Any]) -> None:
+    console.print(
+        f"[bold]Plan diff[/bold]  v{diff.get('version_from')} → v{diff.get('version_to')}"
+    )
+    for label, key in (
+        ("Added", "added"),
+        ("Removed", "removed"),
+        ("Changed", "changed"),
+        ("Dependency changes", "dependency_changes"),
+    ):
+        values = diff.get(key) or []
+        console.print(f"{label}: {', '.join(str(value) for value in values) or '—'}")
+    if diff.get("rationale_changed"):
+        console.print("Rationale changed")
+
+
 def _print_project(project: dict[str, Any]) -> None:
     counts = project.get("counts") or {}
     console.print(
@@ -540,13 +556,34 @@ def approve(
     ctx: typer.Context,
     plan_id: str = typer.Argument(..., help="Plan id returned by `plan` / `show-plan`."),
     approver: str = typer.Option("user", "--approver"),
+    note: str | None = typer.Option(None, "--note", help="Approval note (redacted)."),
+    conditions: list[str] | None = typer.Option(
+        None, "--condition", help="Repeatable approval condition (redacted)."
+    ),
+    acknowledge_warnings: bool = typer.Option(
+        False,
+        "--acknowledge-warnings",
+        help="Approve despite graph warnings after reviewing them.",
+    ),
+    expected_version: int | None = typer.Option(
+        None,
+        "--expected-version",
+        help="Reject approval if the plan version changed since review.",
+    ),
 ) -> None:
     """Approve a proposed plan and activate it."""
     state = _state(ctx)
 
     async def _run() -> dict[str, Any]:
         async with _client(state) as client:
-            return await client.approve_plan(plan_id, approver=approver)
+            return await client.approve_plan(
+                plan_id,
+                approver=approver,
+                note=note,
+                conditions=conditions,
+                acknowledge_warnings=acknowledge_warnings,
+                expected_version=expected_version,
+            )
 
     try:
         result = asyncio.run(_run())
@@ -559,6 +596,40 @@ def approve(
         console.print(
             f"approved plan [bold]{result.get('id')}[/bold] status={result.get('status')}"
         )
+        if result.get("approval_note"):
+            console.print(f"note: {result['approval_note']}")
+        for condition in result.get("approval_conditions") or []:
+            console.print(f"condition: {condition}")
+        if result.get("warnings_acknowledged"):
+            console.print("warnings acknowledged")
+
+
+@app.command("plan-diff")
+def plan_diff(
+    ctx: typer.Context,
+    plan_id: str = typer.Argument(...),
+    against: str | None = typer.Option(
+        None,
+        "--against",
+        help="Plan id to compare against (default: previous version).",
+    ),
+) -> None:
+    """Diff a plan against its previous version (or an explicit plan)."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.plan_diff(plan_id, against=against)
+
+    try:
+        result = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(result)
+    else:
+        _print_plan_diff(result)
 
 
 @app.command()

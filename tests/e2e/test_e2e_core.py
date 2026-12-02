@@ -104,7 +104,7 @@ async def test_e3_supervised_does_not_execute_before_approval(e2e_env) -> None:
     assert agent.requests == []
     assert await ctx.managed_containers() == []
 
-    await ctx.projects.approve_plan(project_id, plan.id)
+    await ctx.projects.approve_plan(project_id, plan.id, acknowledge_warnings=True)
     await ctx.run_engine()
     project = await ctx.project(project_id)
     assert ProjectStatus(project.status) is ProjectStatus.COMPLETED

@@ -323,7 +323,7 @@ class E2EContext:
         plan = await self.projects.plan(project.id)
         should_approve = spec.mode is ProjectMode.SUPERVISED if approve is None else approve
         if should_approve and plan.status.value == "proposed":
-            plan = await self.projects.approve_plan(project.id, plan.id)
+            plan = await self.projects.approve_plan(project.id, plan.id, acknowledge_warnings=True)
         return project.id, plan
 
     async def run_engine(self, *, timeout: float = 600.0, max_rounds: int = 1000) -> None:

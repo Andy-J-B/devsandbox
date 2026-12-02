@@ -72,6 +72,10 @@ class PlanStateError(DevSandboxError):
     """Raised when a plan lifecycle operation is illegal for the current state."""
 
 
+class PlanApprovalRequired(PlanStateError):
+    """Raised when a plan has warnings that the approver has not acknowledged."""
+
+
 class PlanValidationError(PlannerError):
     """Raised when a plan fails graph validation."""
 
