@@ -41,6 +41,9 @@ _PATTERNS: tuple[re.Pattern[str], ...] = (
     _JWT_RE,
 )
 
+_PRIVATE_KEY_BEGIN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+_PRIVATE_KEY_END_RE = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY-----")
+
 # Secrets are temporarily replaced with a NUL byte so a later pattern (or a
 # shorter registered secret) cannot match inside the replacement marker.  The
 # marker is restored only after every registered secret and pattern has been
@@ -101,6 +104,33 @@ def _hashable(value: Any) -> Any:
     if isinstance(value, dict):
         return tuple((key, _hashable(item)) for key, item in value.items())
     return value
+
+
+class StreamingRedactor:
+    """Line-oriented redaction for incrementally streamed logs.
+
+    The normal redactor works on complete strings.  A log stream only sees one
+    line (or line chunk) at a time, so a multi-line PEM block could otherwise
+    leak: the begin marker and the key body arrive in different frames.  This
+    class keeps the single piece of cross-line state that matters and
+    conservatively replaces the whole block.
+    """
+
+    def __init__(self, redactor: Redactor | None = None) -> None:
+        self._redactor = redactor or get_redactor()
+        self._inside_private_key = False
+
+    def redact_line(self, line: str) -> str:
+        """Redact one complete log line, preserving newlines supplied by caller."""
+        if self._inside_private_key:
+            if _PRIVATE_KEY_END_RE.search(line):
+                self._inside_private_key = False
+            return _MARKER
+        if _PRIVATE_KEY_BEGIN_RE.search(line):
+            if not _PRIVATE_KEY_END_RE.search(line):
+                self._inside_private_key = True
+            return _MARKER
+        return self._redactor.redact_text(line)
 
 
 _redactor = Redactor()

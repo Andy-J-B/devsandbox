@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Request
@@ -15,6 +14,7 @@ from ...db.models import EventModel
 from ..errors import ApiError
 from ..queries import event_record, load_project
 from ..schemas import EventRecord
+from ..streaming import SSE_HEADERS, sse_frame
 from ._common import get_container
 
 router = APIRouter(tags=["events"])
@@ -64,8 +64,7 @@ async def list_events(
 
 
 def _sse(event: EventRecord) -> str:
-    payload = json.dumps(event.model_dump(mode="json"), sort_keys=True)
-    return f"id: {event.id}\nevent: {event.type}\ndata: {payload}\n\n"
+    return sse_frame(event.model_dump(mode="json"), event=event.type, id=event.id)
 
 
 @router.get("/projects/{project_id}/events/stream")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from devsandbox.common.redaction import Redactor, redact
+from devsandbox.common.redaction import Redactor, StreamingRedactor, redact
 
 
 def test_redact_registered_secret() -> None:
@@ -35,6 +35,32 @@ def test_redact_private_key_block() -> None:
     redacted = redact(text)
     assert "PRIVATE KEY" not in redacted
     assert "[REDACTED]" in redacted
+
+
+def test_streaming_redactor_suppresses_multiline_private_key() -> None:
+    redactor = Redactor()
+    streaming = StreamingRedactor(redactor)
+    lines = [
+        "before\n",
+        "-----BEGIN RSA PRIVATE KEY-----\n",
+        "bodylineone\n",
+        "bodylinetwo\n",
+        "-----END RSA PRIVATE KEY-----\n",
+        "after\n",
+    ]
+    cleaned = "".join(streaming.redact_line(line) for line in lines)
+    assert "PRIVATE KEY" not in cleaned
+    assert "bodyline" not in cleaned
+    assert "before" in cleaned
+    assert "after" in cleaned
+
+
+def test_streaming_redactor_redacts_single_line_secrets() -> None:
+    redactor = Redactor()
+    streaming = StreamingRedactor(redactor)
+    cleaned = streaming.redact_line("api_key=supersecretvalue123\n")
+    assert "supersecretvalue123" not in cleaned
+    assert "[REDACTED]" in cleaned
 
 
 def test_redact_nested_dict() -> None:
