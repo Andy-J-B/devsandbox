@@ -220,6 +220,8 @@ async def stream_attempt_logs(
             raise TaskNotFoundError(f"attempt {attempt_number} for task {task_id} not found")
         attempt_id = attempt.id
         path = _log_path(container.settings.data_root, attempt, stream)
+    if path.exists() and not path.is_file():
+        raise ApiError(404, "log_not_found", f"log path is not a file: {path.name}")
     if once and not path.is_file():
         raise ApiError(404, "log_not_found", f"log file not found: {path.name}")
 
