@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -41,6 +42,14 @@ async def _upgrade(database_url: str) -> None:
     config.set_main_option("script_location", str(MIGRATIONS))
     config.set_main_option("sqlalchemy.url", database_url)
     await asyncio.to_thread(command.upgrade, config, "head")
+
+
+def _head_revision() -> str:
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert head is not None
+    return head
 
 
 async def _seed_project(database_url: str) -> None:
@@ -100,7 +109,7 @@ async def test_backup_and_restore_round_trip(postgres_url: str, tmp_path: Path) 
     assert destination.is_file()
     assert destination.stat().st_size > 0
     assert Path(backup.manifest_path).is_file()
-    assert backup.manifest.alembic_revision == "0007"
+    assert backup.manifest.alembic_revision == _head_revision()
     assert backup.manifest.bytes == destination.stat().st_size
 
     # Simulate losing the database, then restore the dump into a clean schema.
