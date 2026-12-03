@@ -114,6 +114,16 @@ class TaskPauseResponse(BaseModel):
     changed: bool = True
 
 
+class PullRequestResponse(BaseModel):
+    """Result of the idempotent pull/merge request endpoint."""
+
+    status: Literal["created", "existing", "skipped", "error"]
+    provider: str = ""
+    number: int | None = None
+    url: str | None = None
+    detail: str = ""
+
+
 class AttemptSummary(BaseModel):
     """One attempt of a task."""
 

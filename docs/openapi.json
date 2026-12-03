@@ -1628,6 +1628,58 @@
         "title": "ProjectSummary",
         "type": "object"
       },
+      "PullRequestResponse": {
+        "description": "Result of the idempotent pull/merge request endpoint.",
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "provider": {
+            "default": "",
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "created",
+              "existing",
+              "skipped",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "PullRequestResponse",
+        "type": "object"
+      },
       "RejectRequest": {
         "description": "Plan rejection metadata.",
         "properties": {
@@ -4100,6 +4152,49 @@
           }
         },
         "summary": "Create Plan",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/pull-request": {
+      "post": {
+        "description": "Push staging (if enabled) and ensure one open GitHub/GitLab PR/MR exists.\n\nThis is the explicit recovery path for a project whose automatic PR attempt\nfailed or for a push that previously failed. It is idempotent and never\nmerges or changes task/project state.",
+        "operationId": "open_pull_request_v1_projects__project_id__pull_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Pull Request",
         "tags": [
           "projects"
         ]

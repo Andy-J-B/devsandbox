@@ -25,6 +25,7 @@ from ..queries import (
 from ..schemas import (
     ModeChangeRequest,
     ProjectSummary,
+    PullRequestResponse,
     SubmitProjectRequest,
     TaskSummary,
 )
@@ -208,6 +209,39 @@ async def set_mode(request: Request, project_id: str, body: ModeChangeRequest) -
     await container.projects.set_mode(project_id, body.mode, requested_by="api")
     async with container.session_factory() as session:
         return await project_view(session, await load_project(session, project_id))
+
+
+@router.post("/projects/{project_id}/pull-request", response_model=PullRequestResponse)
+async def open_pull_request(request: Request, project_id: str) -> PullRequestResponse:
+    """Push staging (if enabled) and ensure one open GitHub/GitLab PR/MR exists.
+
+    This is the explicit recovery path for a project whose automatic PR attempt
+    failed or for a push that previously failed. It is idempotent and never
+    merges or changes task/project state.
+    """
+    container = get_container(request)
+    if not container.settings.pull_requests.enabled or not container.settings.security.allow_push:
+        raise ApiError(
+            409,
+            "pull_requests_disabled",
+            "pull requests require pull_requests.enabled and security.allow_push",
+        )
+    if container.engine is None:
+        raise ApiError(
+            503,
+            "service_unavailable",
+            "orchestration engine is not available; start the server with devsandbox serve",
+        )
+    async with container.session_factory() as session:
+        await load_project(session, project_id)
+    result = await container.engine.ensure_pull_request(project_id)
+    return PullRequestResponse(
+        status=result.status,
+        provider=result.provider,
+        number=result.number,
+        url=result.url,
+        detail=result.detail,
+    )
 
 
 @router.get("/projects/{project_id}/tasks", response_model=list[TaskSummary])

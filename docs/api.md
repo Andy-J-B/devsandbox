@@ -80,6 +80,7 @@ All paths are prefixed with `/v1` except the two health probes.
 | `POST` | `/projects/{id}/resume` | Resume a paused project. Idempotent. |
 | `POST` | `/projects/{id}/cancel` | Cancel every cancellable task and abort in-flight attempts in the engine process. Idempotent for an already-cancelled project. |
 | `POST` | `/projects/{id}/mode` | Body `{"mode": "supervised"|"autonomous"}`; policy-checked and audited. |
+| `POST` | `/projects/{id}/pull-request` | Push staging (if enabled) and ensure one open GitHub/GitLab PR/MR. Requires `pull_requests.enabled` and `security.allow_push`; idempotent and non-fatal. Returns `409` when disabled. |
 | `GET` | `/projects/{id}/tasks` | Task rows with attempts, dependencies, and failure info. |
 | `GET` | `/projects/{id}/tasks/stream` | SSE live task status: initial `snapshot`, then `project`, `task`, and `task.removed` frames. `?poll_seconds=1&once=false`. |
 

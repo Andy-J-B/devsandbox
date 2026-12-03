@@ -17,6 +17,7 @@ from devsandbox.config.settings import DevSandboxSettings
 from devsandbox.orchestrator.models import EngineStatus
 from devsandbox.orchestrator.project_service import ProjectService
 from devsandbox.planner.service import PlanService
+from devsandbox.pullrequests.interfaces import PullRequestResult
 from devsandbox.reporting.builder import build_report
 
 TOKEN = "test-token"
@@ -32,6 +33,16 @@ class FakeEngine:
     cancelled_projects: list[str] = field(default_factory=list)
     running_task_ids: set[str] = field(default_factory=set)
     running_projects: dict[str, str] = field(default_factory=dict)
+    pull_request_calls: list[str] = field(default_factory=list)
+    pull_request_result: PullRequestResult = field(
+        default_factory=lambda: PullRequestResult(
+            status="created",
+            provider="github",
+            number=12,
+            url="https://github.com/acme/demo/pull/12",
+            detail="pull/merge request created",
+        )
+    )
 
     async def status(self) -> EngineStatus:
         self.calls += 1
@@ -55,6 +66,10 @@ class FakeEngine:
     async def cancel_running_project(self, project_id: str) -> int:
         self.cancelled_projects.append(project_id)
         return sum(1 for owner in self.running_projects.values() if owner == project_id)
+
+    async def ensure_pull_request(self, project_id: str) -> PullRequestResult:
+        self.pull_request_calls.append(project_id)
+        return self.pull_request_result
 
 
 def make_settings(

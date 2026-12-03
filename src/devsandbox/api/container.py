@@ -22,6 +22,7 @@ from ..gitmgr.interfaces import GitManager
 from ..orchestrator.models import EngineStatus
 from ..orchestrator.project_service import ProjectService
 from ..planner.service import PlanService
+from ..pullrequests.interfaces import PullRequestResult
 from ..reporting.models import ProjectReport
 from ..scheduler.interfaces import ResourceMonitor
 from ..storage.janitor import StorageJanitor
@@ -39,6 +40,8 @@ class EngineController(Protocol):
     async def cancel_running_task(self, task_id: str) -> bool: ...
 
     async def cancel_running_project(self, project_id: str) -> int: ...
+
+    async def ensure_pull_request(self, project_id: str) -> PullRequestResult: ...
 
 
 @dataclass(frozen=True)

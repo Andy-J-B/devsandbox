@@ -1047,6 +1047,62 @@ async def test_unknown_ids_return_404(api) -> None:
     assert plan.status_code == 404
 
 
+async def test_open_pull_request_route_is_policy_gated_and_idempotent(db_engine, tmp_path) -> None:
+    from devsandbox.config.settings import PullRequestSettings, SecurityConfig
+
+    data_root = tmp_path / "data"
+    data_root.mkdir(parents=True, exist_ok=True)
+    settings = make_settings(str(data_root)).model_copy(
+        update={
+            "security": SecurityConfig(
+                allow_autonomous_mode=True,
+                allow_push=True,
+            ),
+            "pull_requests": PullRequestSettings(
+                enabled=True,
+                provider="github",
+                token_ref="github_token",
+            ),
+        }
+    )
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    engine = FakeEngine()
+    container = make_container(settings=settings, session_factory=maker, engine=engine)
+    transport = httpx.ASGITransport(app=make_app(container))
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        project = await _submit(client)
+        response = await client.post(
+            f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["status"] == "created"
+        assert body["provider"] == "github"
+        assert body["number"] == 12
+        assert body["url"] == "https://github.com/acme/demo/pull/12"
+        assert engine.pull_request_calls == [project["id"]]
+
+        # The engine owns idempotency; the route simply delegates again.
+        again = await client.post(
+            f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
+        )
+        assert again.status_code == 200
+        assert engine.pull_request_calls == [project["id"], project["id"]]
+
+        missing = await client.post("/v1/projects/missing/pull-request", headers=HEADERS)
+        assert missing.status_code == 404
+
+
+async def test_open_pull_request_route_rejects_disabled_policy(api) -> None:
+    client, _ = api
+    project = await _submit(client)
+    response = await client.post(
+        f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
+    )
+    assert response.status_code == 409
+    assert _error_code(response) == "pull_requests_disabled"
+
+
 async def test_no_policy_mutation_routes(api) -> None:
     _client, container = api
     app = make_app(container)
