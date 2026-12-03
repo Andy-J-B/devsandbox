@@ -86,7 +86,7 @@ class PullRequestService:
             )
 
         api_base = config.api_base or default_api_base(provider, remote)
-        title = _render_title(config.title_template, spec)
+        title = get_redactor().redact_text(_render_title(config.title_template, spec))
         prepared = spec.model_copy(update={"title": title, "draft": config.draft or spec.draft})
         client = _client_for(
             provider,

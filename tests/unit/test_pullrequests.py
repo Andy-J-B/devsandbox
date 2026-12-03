@@ -333,6 +333,24 @@ async def test_gitlab_returns_existing_open_merge_request() -> None:
 
 
 @pytest.mark.asyncio
+async def test_published_title_and_body_are_redacted() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        body = json.loads(request.content)
+        assert TOKEN not in body["title"]
+        assert TOKEN not in body["body"]
+        assert "[REDACTED]" in body["title"]
+        return httpx.Response(201, json={"number": 1, "html_url": "u"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec(project_name=f"Demo {TOKEN}"))
+    assert result.status == "created"
+
+
+@pytest.mark.asyncio
 async def test_provider_error_redacts_token() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET":

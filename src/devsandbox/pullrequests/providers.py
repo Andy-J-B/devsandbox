@@ -311,9 +311,9 @@ def spec_title(spec: PullRequestSpec) -> str:
 
 
 def request_body(spec: PullRequestSpec) -> str:
-    """Build a deterministic body without agent-authored text."""
+    """Build a deterministic, redacted body without agent-authored text."""
     commit = spec.staging_commit or "unknown"
-    return (
+    return _redact(
         f"Automated work from DevSandbox project **{spec.project_name}** "
         f"(`{spec.project_id}`).\n\n"
         f"- Source branch: `{spec.head_branch}`\n"
