@@ -38,6 +38,7 @@ request logs (structured logging writes to stderr).
 | `devsandbox start PROJECT` | Start/resume execution of an approved project. |
 | `devsandbox pause PROJECT` / `resume PROJECT` / `cancel PROJECT` | Execution controls. |
 | `devsandbox mode PROJECT supervised\|autonomous` | Explicit, policy-checked mode change. |
+| `devsandbox open-pr PROJECT` | Push staging (if enabled) and open/return the GitHub/GitLab PR/MR; idempotent, policy-gated, never merges. |
 | `devsandbox status [PROJECT] [--watch] [--interval S]` | System status when no project is given; otherwise project status, optionally polled. |
 | `devsandbox tasks PROJECT [--watch] [--once] [--poll-interval S]` | Task table: key/title/status/attempts/blocked reason. `--watch` streams live changes; `--once` prints the current snapshot and exits. |
 | `devsandbox logs TASK [--attempt N] [--stream agent\|stdout\|stderr] [--tail N] [--follow] [--once]` | Redacted logs (newest attempt by default). `--follow` streams appended output; with `--once` it prints the current backlog and exits. |

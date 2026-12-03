@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from devsandbox.cli.app import app
 from devsandbox.common.types import TaskStatus
+from devsandbox.config.settings import PullRequestSettings
 from devsandbox.db.models import Base
 from devsandbox.spec.models import load_spec
 
@@ -88,10 +89,34 @@ def test_help_lists_commands(cli_settings) -> None:
         "cancel-task",
         "pause-task",
         "resume-task",
+        "open-pr",
         "storage",
         "gc",
     ):
         assert command in result.stdout
+
+
+def test_open_pr_is_policy_gated_and_reports_provider_result(cli_settings, tmp_path) -> None:
+    spec = _write_spec(tmp_path)
+    submitted = _json(_invoke("--local", "--json", "submit", str(spec)))
+    project_id = submitted["id"]
+
+    disabled = _invoke("--local", "--json", "open-pr", project_id)
+    assert disabled.exit_code == 2
+    assert "pull_requests_disabled" in disabled.stdout + disabled.stderr
+
+    cli_settings.security.allow_push = True
+    cli_settings.pull_requests = PullRequestSettings(
+        enabled=True,
+        provider="github",
+        token_ref="github_token",
+    )
+    result = _invoke("--local", "--json", "open-pr", project_id)
+    assert result.exit_code == 0, result.stdout
+    payload = _json(result)
+    assert payload["status"] == "created"
+    assert payload["provider"] == "github"
+    assert payload["url"] == "https://github.com/acme/demo/pull/12"
 
 
 def test_plan_eval_runs_template_planner_on_local_fixtures(cli_settings, tmp_path) -> None:

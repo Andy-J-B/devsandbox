@@ -195,6 +195,10 @@ class ApiClient:
         value = await self._request("POST", f"/v1/projects/{project_id}/cancel")
         return value if isinstance(value, dict) else {}
 
+    async def open_pull_request(self, project_id: str) -> dict[str, Any]:
+        value = await self._request("POST", f"/v1/projects/{project_id}/pull-request")
+        return value if isinstance(value, dict) else {}
+
     async def set_mode(self, project_id: str, mode: str) -> dict[str, Any]:
         value = await self._request(
             "POST", f"/v1/projects/{project_id}/mode", json_body={"mode": mode}

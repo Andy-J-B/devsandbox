@@ -770,6 +770,32 @@ def cancel(ctx: typer.Context, project: str = typer.Argument(...)) -> None:
     _control(ctx, project, "cancel")
 
 
+@app.command("open-pr")
+def open_pr(ctx: typer.Context, project: str = typer.Argument(...)) -> None:
+    """Push staging and open/return the GitHub or GitLab PR/MR (policy-gated)."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.open_pull_request(project)
+
+    try:
+        result = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(result)
+    else:
+        status = result.get("status")
+        detail = f" {result.get('url')}" if result.get("url") else ""
+        console.print(f"pull request: [bold]{status}[/bold]{detail}")
+        if result.get("detail"):
+            console.print(str(result["detail"]))
+    if result.get("status") not in {"created", "existing"}:
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def mode(
     ctx: typer.Context,
