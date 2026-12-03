@@ -1,0 +1,353 @@
+"""Unit tests for policy-gated GitHub/GitLab pull request creation."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from devsandbox.common.redaction import get_redactor, reset_redactor
+from devsandbox.config.settings import (
+    DevSandboxSettings,
+    PullRequestSettings,
+    SecurityConfig,
+)
+from devsandbox.pullrequests.interfaces import PullRequestSpec
+from devsandbox.pullrequests.remote import (
+    default_api_base,
+    detect_provider,
+    parse_remote_url,
+)
+from devsandbox.pullrequests.service import PullRequestService
+
+TOKEN = "ghp_thisIsASecretTokenValue1234567890"
+
+
+class _Resolver:
+    def __init__(self, value: str = TOKEN) -> None:
+        self.value = value
+        self.refs: list[str] = []
+
+    def resolve(self, secret_ref: str) -> SecretStr:
+        self.refs.append(secret_ref)
+        get_redactor().register_secret(self.value)
+        return SecretStr(self.value)
+
+
+def _settings(*, enabled: bool = True, **overrides: Any) -> DevSandboxSettings:
+    values: dict[str, Any] = {
+        "enabled": enabled,
+        "provider": "auto",
+        "token_ref": "github_token",
+        "base_branch": None,
+        "draft": False,
+        "title_template": "DevSandbox: {project_name}",
+        "timeout_seconds": 5.0,
+    }
+    values.update(overrides)
+    return DevSandboxSettings(
+        security=SecurityConfig(allow_push=True),
+        pull_requests=PullRequestSettings(**values),
+    )
+
+
+def _spec(**overrides: Any) -> PullRequestSpec:
+    values: dict[str, Any] = {
+        "project_id": "proj-1",
+        "project_name": "Demo",
+        "repo_url": "https://github.com/acme/demo.git",
+        "head_branch": "devsandbox/proj-1/staging",
+        "base_branch": "main",
+        "title": "placeholder",
+        "staging_commit": "abc123",
+    }
+    values.update(overrides)
+    return PullRequestSpec(**values)
+
+
+def _transport(
+    handler: Any,
+) -> httpx.MockTransport:
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture(autouse=True)
+def _reset_redactor() -> Any:
+    reset_redactor()
+    yield
+    reset_redactor()
+
+
+def test_parse_remote_url_forms() -> None:
+    cases = {
+        "https://github.com/acme/demo.git": ("github.com", "acme/demo"),
+        "git@github.com:acme/demo.git": ("github.com", "acme/demo"),
+        "ssh://git@gitlab.com/group/sub/repo.git": ("gitlab.com", "group/sub/repo"),
+        "git://example.com/x/y": ("example.com", "x/y"),
+    }
+    for url, (host, path) in cases.items():
+        parsed = parse_remote_url(url)
+        assert parsed is not None
+        assert (parsed.host, parsed.path) == (host, path)
+
+    for url in (
+        "",
+        "not a url",
+        "/local/path",
+        "https://github.com/../evil/repo",
+        "file:///tmp/repo",
+        "https://user:pass@github.com/a/b",
+    ):
+        assert parse_remote_url(url) is None
+
+
+def test_provider_detection_and_default_api_base() -> None:
+    assert detect_provider("auto", "github.com") == "github"
+    assert detect_provider("auto", "gitlab.com") == "gitlab"
+    assert detect_provider("auto", "gitlab.example.com") is None
+    assert detect_provider("github", "anything.example") == "github"
+    remote = parse_remote_url("https://github.com/acme/demo")
+    assert remote is not None
+    assert default_api_base("github", remote) == "https://api.github.com"
+    gitlab = parse_remote_url("https://gitlab.example:8443/group/repo")
+    assert gitlab is not None
+    assert default_api_base("gitlab", gitlab) == "https://gitlab.example:8443/api/v4"
+
+
+@pytest.mark.asyncio
+async def test_disabled_policy_skips_without_calling_provider() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(500)
+
+    service = PullRequestService(
+        _settings(enabled=False), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "skipped"
+    assert called is False
+
+
+@pytest.mark.asyncio
+async def test_push_gate_is_enforced_at_runtime() -> None:
+    settings = _settings().model_copy(update={"security": SecurityConfig(allow_push=False)})
+    service = PullRequestService(settings, secret_resolver=_Resolver())
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "skipped"
+    assert "allow_push" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_unknown_remote_host_skips_auto_detection() -> None:
+    service = PullRequestService(_settings(), secret_resolver=_Resolver())
+    result = await service.ensure_pull_request(
+        _spec(repo_url="https://git.example.com/acme/demo.git")
+    )
+    assert result.status == "skipped"
+    assert "cannot detect" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_configured_provider_host_mismatch_skips() -> None:
+    service = PullRequestService(_settings(provider="github"), secret_resolver=_Resolver())
+    result = await service.ensure_pull_request(_spec(repo_url="https://gitlab.com/acme/demo.git"))
+    assert result.status == "skipped"
+    assert "does not match" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_github_creates_pull_request_with_rendered_title() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            assert request.url.params["head"] == "acme:devsandbox/proj-1/staging"
+            assert request.url.params["state"] == "open"
+            return httpx.Response(200, json=[])
+        body = json.loads(request.content)
+        assert body["title"] == "Demo from DevSandbox"
+        assert body["head"] == "devsandbox/proj-1/staging"
+        assert body["base"] == "main"
+        assert "abc123" in body["body"]
+        assert request.headers["authorization"] == f"Bearer {TOKEN}"
+        return httpx.Response(
+            201, json={"number": 7, "html_url": "https://github.com/acme/demo/pull/7"}
+        )
+
+    service = PullRequestService(
+        _settings(title_template="{project_name} from DevSandbox"),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "created"
+    assert result.number == 7
+    assert result.provider == "github"
+    assert len([r for r in requests if r.method == "POST"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_github_returns_existing_open_pull_request() -> None:
+    posts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal posts
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "number": 3,
+                        "html_url": "https://github.com/acme/demo/pull/3",
+                        "head": {"ref": "devsandbox/proj-1/staging"},
+                    }
+                ],
+            )
+        posts += 1
+        return httpx.Response(500)
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "existing"
+    assert result.number == 3
+    assert posts == 0
+
+
+@pytest.mark.asyncio
+async def test_github_rechecks_after_422() -> None:
+    calls = {"get": 0, "post": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            calls["get"] += 1
+            if calls["get"] == 1:
+                return httpx.Response(200, json=[])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "number": 9,
+                        "html_url": "https://github.com/acme/demo/pull/9",
+                        "head": {"ref": "devsandbox/proj-1/staging"},
+                    }
+                ],
+            )
+        calls["post"] += 1
+        return httpx.Response(422, json={"message": "A pull request already exists"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "existing"
+    assert result.number == 9
+
+
+@pytest.mark.asyncio
+async def test_github_draft_payload() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        body = json.loads(request.content)
+        assert body["draft"] is True
+        return httpx.Response(201, json={"number": 1, "html_url": "u"})
+
+    service = PullRequestService(
+        _settings(draft=True), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "created"
+
+
+@pytest.mark.asyncio
+async def test_gitlab_creates_merge_request_for_nested_group() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/projects/group%2Fsub%2Frepo/merge_requests" in str(request.url)
+        if request.method == "GET":
+            assert request.url.params["source_branch"] == "devsandbox/proj-1/staging"
+            assert request.url.params["state"] == "opened"
+            return httpx.Response(200, json=[])
+        assert request.headers["private-token"] == TOKEN
+        body = json.loads(request.content)
+        assert body["source_branch"] == "devsandbox/proj-1/staging"
+        assert body["target_branch"] == "main"
+        assert body["title"] == "Draft: DevSandbox: Demo"
+        return httpx.Response(
+            201, json={"iid": 4, "web_url": "https://gitlab.com/group/sub/repo/-/merge_requests/4"}
+        )
+
+    service = PullRequestService(
+        _settings(draft=True),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await service.ensure_pull_request(
+        _spec(repo_url="https://gitlab.com/group/sub/repo.git")
+    )
+    assert result.status == "created"
+    assert result.provider == "gitlab"
+    assert result.number == 4
+
+
+@pytest.mark.asyncio
+async def test_gitlab_returns_existing_open_merge_request() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "iid": 2,
+                    "web_url": "https://gitlab.com/acme/demo/-/merge_requests/2",
+                    "source_branch": "devsandbox/proj-1/staging",
+                }
+            ],
+        )
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec(repo_url="https://gitlab.com/acme/demo.git"))
+    assert result.status == "existing"
+    assert result.number == 2
+
+
+@pytest.mark.asyncio
+async def test_provider_error_redacts_token() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        return httpx.Response(502, json={"message": f"bad gateway for {TOKEN}"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "error"
+    assert TOKEN not in result.detail
+    assert "[REDACTED]" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_unresolvable_token_is_a_non_fatal_error() -> None:
+    class _FailingResolver:
+        def resolve(self, secret_ref: str) -> SecretStr:
+            raise RuntimeError(f"missing secret {secret_ref}")
+
+    service = PullRequestService(
+        _settings(),
+        secret_resolver=_FailingResolver(),
+        transport=_transport(lambda _: httpx.Response(500)),
+    )
+    result = await service.ensure_pull_request(_spec())
+    assert result.status == "error"
+    assert "cannot resolve" in result.detail
