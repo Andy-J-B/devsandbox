@@ -36,7 +36,8 @@ class RemoteRepository(BaseModel):
     @property
     def host_with_port(self) -> str:
         """Return the host with an explicit non-default port when present."""
-        return self.host if self.port is None else f"{self.host}:{self.port}"
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return host if self.port is None else f"{host}:{self.port}"
 
 
 def parse_remote_url(url: str | None) -> RemoteRepository | None:
