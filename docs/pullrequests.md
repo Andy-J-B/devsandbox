@@ -41,7 +41,10 @@ Environment equivalents use the usual nested form, for example
 - `token_ref` is required when enabled and resolves through the normal secret
   provider. The token is registered with the redactor, sent only as an
   `Authorization: Bearer` / `PRIVATE-TOKEN` header to the provider API, and is
-  never written to config, events, reports, prompts, or logs.
+  never written to config, events, reports, prompts, or logs. Use the narrowest
+  scope that can create PRs/MRs: a GitHub fine-grained token with **Pull
+  requests: write** (or classic `repo` where required), or a GitLab token with
+  `api` scope. Push credentials are separate host-side Git configuration.
 - `provider = "auto"` detects only `github.com` and `gitlab.com` (and their
   subdomains). Self-hosted instances must set `provider` explicitly and usually
   `api_base`. An unknown host is skipped, never guessed, so a hostile spec URL
