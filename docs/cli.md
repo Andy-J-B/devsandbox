@@ -12,9 +12,9 @@ e.g. `devsandbox --json tasks PROJECT`).
 | `--token TOKEN` | `DEVSANDBOX_API_TOKEN` | Bearer token. |
 | `--timeout SECONDS` | `30` | HTTP timeout (raised to 120 in local mode). |
 
-Exit codes: `0` success, `1` the project is `failed`/`cancelled` (or the
-requested plan does not exist), `2` input, configuration, connection, or API
-errors. Error messages go to stderr; `--json` stdout is never polluted by
+Exit codes: `0` success, `1` the project is `failed`/`cancelled`, a requested
+plan does not exist, or `open-pr` returned `skipped`/`error`, `2` input,
+configuration, connection, or API errors. Error messages go to stderr; `--json` stdout is never polluted by
 request logs (structured logging writes to stderr).
 
 ## Commands

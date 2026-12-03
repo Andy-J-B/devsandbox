@@ -38,7 +38,9 @@ spec.yaml + Git repo
 
 It is **not** a chat UI, an auto-merger, or a general CI system. It never merges
 to `main`. Push is off by default; when explicitly enabled, only
-`devsandbox/*` branches are pushed and `main` is always refused.
+`devsandbox/*` branches are pushed and `main` is always refused. Opt-in pull
+request creation can then open a GitHub/GitLab PR/MR for the staging branch,
+which a human still reviews and merges.
 
 Core nouns:
 
@@ -114,6 +116,7 @@ POST /v1/projects (spec.yaml)
                                              ▼
                        git integration (serialized) ──► staging branch
                                              │
+                                             ├─(optional)─► push staging ──► GitHub/GitLab PR
                                              ▼
                                   report + append-only events
 ```
@@ -137,6 +140,7 @@ automatic execution but can be re-opened by an explicit user action or replan.
 | `db/` | SQLAlchemy models, repositories, Alembic migrations | `db/models.py`, `db/repositories/` |
 | `sandbox/` | Docker isolation, resource limits, logs, orphan reaping | `sandbox/manager.py` (`_build_container_kwargs`) |
 | `gitmgr/` | Bare mirror, workspaces, change collection, staging integration, push guard | `gitmgr/manager.py` |
+| `pullrequests/` | Policy-gated, idempotent GitHub/GitLab PR/MR creation | `pullrequests/service.py`, `pullrequests/providers.py` |
 | `context/` | Read-only repo analysis, artifacts, task context bundles | `context/manager.py` |
 | `planner/` | Deterministic/LLM planning, DAG validation, replans | `planner/service.py`, `planner/validate.py` |
 | `scheduler/` | Concurrency, pressure, fairness, retry/backoff decisions | `scheduler/scheduler.py` |
@@ -239,6 +243,9 @@ If you submitted a non-git directory, clone the mirror instead
   adapter used by tests and drills and needs no model.
 - Production should pin agent, validator, and egress-proxy images by digest and
   set `security.require_pinned_images=true`; see [`images.md`](images.md).
+- PR/MR creation needs both `security.allow_push=true` and
+  `pull_requests.enabled=true` plus a `pull_requests.token_ref`; it never
+  merges. See [`pullrequests.md`](pullrequests.md).
 - Full settings list: [`config.md`](config.md).
 
 ## Change recipes
@@ -253,6 +260,7 @@ If you submitted a non-git directory, clone the mirror instead
 | An agent adapter or prompt | `agents/interfaces.py`, `registry.py`, `opencode.py`, `prompt.py`, `docs/agents-opencode.md` | `tests/unit/test_agent_*`, opt-in OpenCode smoke |
 | Container isolation or resources | `sandbox/manager.py`, `sandbox/profiles/`, `docs/sandbox.md` | `tests/unit/test_sandbox.py`, `tests/security/test_container_isolation.py` |
 | Git, workspaces, or integration | `gitmgr/manager.py`, `docs/gitmgr.md` | `tests/unit/test_gitmgr.py`, `tests/security/test_git_hostile.py`, E2E invariants |
+| Push or pull-request creation | `gitmgr/manager.py`, `pullrequests/`, `orchestrator/engine.py`, `docs/pullrequests.md` | `tests/unit/test_pullrequests.py`, `tests/integration/test_orchestrator_engine.py`, `tests/integration/test_api.py` |
 | Validation checks or policy | `validation/`, `docs/validation.md` | `tests/unit/test_validation_*`, `tests/security/*`, E2E |
 | Planning or replans | `planner/`, `docs/planner.md` | `tests/unit/test_validate_graph.py`, `tests/integration/test_planner_service.py` |
 | Scheduling, pressure, or fairness | `scheduler/`, `docs/scheduler.md` | `tests/unit/test_scheduler_*`, `tests/integration/test_scheduler_*` |
@@ -316,6 +324,12 @@ asserts the seven invariants in `tests/e2e/invariants.py`; see
   recreate it or stamp the matching revision first.
 - Push failure after integration is non-fatal: local staging remains
   authoritative and a later integration retries the non-force push.
+- PR/MR creation is opt-in, post-push, and best-effort. It never merges, and an
+  `open-pr` call or later integration is idempotent (an existing open PR for
+  the staging branch is reused). `pull_requests.provider=auto` only recognises
+  github.com/gitlab.com; set it explicitly for self-hosted instances.
+- The PR token travels only to the configured/derived API host, is redacted from
+  events, and is never given to the agent container.
 - The agent workspace and its `.git` are hostile input. Dangerous git config,
   hooks, symlink escapes, submodules, `.git/**` edits, and oversized blobs are
   rejected before integration.
@@ -339,6 +353,7 @@ Read this file, one module doc, and the matching plan. Do not read every plan;
 | Scheduling | [`scheduler.md`](scheduler.md), `plans/07-scheduler-resources.md` |
 | Orchestrator and recovery | [`orchestrator.md`](orchestrator.md), [`recovery.md`](recovery.md), `plans/08-orchestrator-core.md` |
 | Validation | [`validation.md`](validation.md), `plans/09-validation-integration.md` |
+| Push and PR creation | [`pullrequests.md`](pullrequests.md), [`gitmgr.md`](gitmgr.md) |
 | API, CLI, reports | [`api.md`](api.md), [`cli.md`](cli.md), [`reporting.md`](reporting.md), `plans/10-api-cli-reporting.md` |
 | Database, backup, restore | [`db.md`](db.md) |
 | Storage, audit, supply chain | [`storage.md`](storage.md), [`audit.md`](audit.md), [`supply-chain.md`](supply-chain.md) |

@@ -65,5 +65,10 @@ git -C /path/to/repo diff main.."$BRANCH"
 git -C /path/to/repo merge --no-ff "$BRANCH"
 ```
 
+If `security.allow_push` and `pull_requests.enabled` are set, DevSandbox also
+pushes the staging branch and opens one GitHub/GitLab PR/MR for it
+(`devsandbox open-pr PROJECT_ID` retries idempotently). It never merges the PR.
+See [docs/pullrequests.md](docs/pullrequests.md).
+
 See [docs/quickstart.md](docs/quickstart.md) for the full walkthrough,
 including local Ollama configuration.

@@ -162,6 +162,18 @@ holds an in-process `asyncio.Lock` per project around the integration step
 staging ref. With N > 1 attempts in a project, commits are serialized and
 counted exactly once.
 
+### Push and pull request creation
+
+After a committed integration the engine optionally mirrors the staging branch
+(`security.allow_push`) and records `push.finished`. Only when that push
+succeeds and `pull_requests.enabled` is set does it call the pull request
+manager and record `pull_request.finished`. Both steps are best-effort: a
+failure is audited but never fails the completed task, and a later integration
+or explicit `ensure_pull_request` (`devsandbox open-pr`, `POST
+/v1/projects/{id}/pull-request`) retries safely. PR/MR creation is idempotent
+because the provider is queried for an open PR on the staging branch before a
+new one is created. See [pullrequests.md](pullrequests.md).
+
 ## Failures, retries, and circuit breakers
 
 `FailureClassifier` maps every failure source to
