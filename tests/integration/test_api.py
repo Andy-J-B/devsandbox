@@ -1071,9 +1071,7 @@ async def test_open_pull_request_route_is_policy_gated_and_idempotent(db_engine,
     transport = httpx.ASGITransport(app=make_app(container))
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         project = await _submit(client)
-        response = await client.post(
-            f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
-        )
+        response = await client.post(f"/v1/projects/{project['id']}/pull-request", headers=HEADERS)
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["status"] == "created"
@@ -1083,9 +1081,7 @@ async def test_open_pull_request_route_is_policy_gated_and_idempotent(db_engine,
         assert engine.pull_request_calls == [project["id"]]
 
         # The engine owns idempotency; the route simply delegates again.
-        again = await client.post(
-            f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
-        )
+        again = await client.post(f"/v1/projects/{project['id']}/pull-request", headers=HEADERS)
         assert again.status_code == 200
         assert engine.pull_request_calls == [project["id"], project["id"]]
 
@@ -1096,9 +1092,7 @@ async def test_open_pull_request_route_is_policy_gated_and_idempotent(db_engine,
 async def test_open_pull_request_route_rejects_disabled_policy(api) -> None:
     client, _ = api
     project = await _submit(client)
-    response = await client.post(
-        f"/v1/projects/{project['id']}/pull-request", headers=HEADERS
-    )
+    response = await client.post(f"/v1/projects/{project['id']}/pull-request", headers=HEADERS)
     assert response.status_code == 409
     assert _error_code(response) == "pull_requests_disabled"
 
