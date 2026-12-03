@@ -114,7 +114,7 @@ def test_provider_detection_and_default_api_base() -> None:
     assert default_api_base("github", remote) == "https://api.github.com"
     gitlab = parse_remote_url("https://gitlab.example:8443/group/repo")
     assert gitlab is not None
-    assert default_api_base("gitlab", gitlab) == "https://gitlab.example:8443/api/v4"
+    assert default_api_base("gitlab", gitlab) is None
 
 
 @pytest.mark.asyncio
@@ -159,6 +159,37 @@ async def test_configured_provider_host_mismatch_skips() -> None:
     result = await service.ensure_pull_request(_spec(repo_url="https://gitlab.com/acme/demo.git"))
     assert result.status == "skipped"
     assert "does not match" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_self_hosted_remote_requires_explicit_api_base() -> None:
+    # A spec can point repo.url anywhere; an explicit provider alone must not
+    # derive an API host (and therefore send the token) from that host.
+    service = PullRequestService(_settings(provider="github"), secret_resolver=_Resolver())
+    result = await service.ensure_pull_request(
+        _spec(repo_url="https://github.example.attacker/acme/demo.git")
+    )
+    assert result.status == "skipped"
+    assert "api_base is required" in result.detail
+
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        return httpx.Response(201, json={"number": 1, "html_url": "u"})
+
+    configured = PullRequestService(
+        _settings(provider="github", api_base="https://ghe.example/api/v3"),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await configured.ensure_pull_request(
+        _spec(repo_url="https://github.example.attacker/acme/demo.git")
+    )
+    assert result.status == "created"
+    assert str(requests[0].url).startswith("https://ghe.example/api/v3/")
 
 
 @pytest.mark.asyncio

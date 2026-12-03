@@ -50,8 +50,9 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
 - `pull_requests`: policy-gated pull/merge request creation after a successful
   staging push. `enabled` (default `false`; requires
   `security.allow_push=true`), `provider` (`auto`, `github`, or `gitlab`;
-  `auto` detects the remote host), `api_base` (optional API root override for
-  self-hosted instances; must be HTTPS except for loopback development),
+  `auto` detects the remote host), `api_base` (required for self-hosted
+  instances; the cloud API root is used for github.com/gitlab.com only; must be
+  HTTPS except for loopback development),
   `token_ref` (required when enabled; names a `[secrets.<name>]` entry, host
   env var, or mode-`600` file), `base_branch` (defaults to the project's main
   branch), `draft` (GitHub draft PR / GitLab `Draft:` prefix), `title_template`

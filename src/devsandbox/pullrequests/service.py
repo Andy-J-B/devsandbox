@@ -86,6 +86,14 @@ class PullRequestService:
             )
 
         api_base = config.api_base or default_api_base(provider, remote)
+        if api_base is None:
+            return PullRequestResult(
+                status="skipped",
+                detail=(
+                    "pull_requests.api_base is required for a self-hosted provider "
+                    "(never derive an API host from a spec-controlled remote URL)"
+                ),
+            )
         title = get_redactor().redact_text(_render_title(config.title_template, spec))
         prepared = spec.model_copy(update={"title": title, "draft": config.draft or spec.draft})
         client = _client_for(

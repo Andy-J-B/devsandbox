@@ -100,12 +100,19 @@ def detect_provider(configured: str, host: str) -> ProviderKind | None:
     return None
 
 
-def default_api_base(provider: ProviderKind, remote: RemoteRepository) -> str:
-    """Return the conventional API root for ``provider`` at ``remote``."""
-    if provider == "github":
-        if remote.host.endswith("github.com"):
-            return "https://api.github.com"
-        return f"https://{remote.host_with_port}/api/v3"
-    if remote.host.endswith("gitlab.com"):
+def default_api_base(provider: ProviderKind, remote: RemoteRepository) -> str | None:
+    """Return the cloud API root, or ``None`` for a self-hosted remote.
+
+    A project spec controls ``repo.url``, so deriving an API host from an
+    arbitrary remote would let a hostile spec receive the operator's PR token.
+    Self-hosted instances must set ``pull_requests.api_base`` explicitly.
+    """
+    if provider == "github" and _is_official(remote.host, "github.com"):
+        return "https://api.github.com"
+    if provider == "gitlab" and _is_official(remote.host, "gitlab.com"):
         return "https://gitlab.com/api/v4"
-    return f"https://{remote.host_with_port}/api/v4"
+    return None
+
+
+def _is_official(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")

@@ -46,9 +46,10 @@ Environment equivalents use the usual nested form, for example
   requests: write** (or classic `repo` where required), or a GitLab token with
   `api` scope. Push credentials are separate host-side Git configuration.
 - `provider = "auto"` detects only `github.com` and `gitlab.com` (and their
-  subdomains). Self-hosted instances must set `provider` explicitly and usually
-  `api_base`. An unknown host is skipped, never guessed, so a hostile spec URL
-  cannot receive a token.
+  subdomains). Self-hosted instances must set `provider` **and** `api_base`
+  explicitly; DevSandbox never derives an API host from a spec-controlled
+  remote, because that would let a hostile spec receive the token. An unknown
+  host is skipped, never guessed.
 - `api_base` must be HTTPS except for loopback development. Credentials in the
   URL are rejected.
 - `title_template` may only use `{project_name}`, `{project_id}`,
