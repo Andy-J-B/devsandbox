@@ -170,6 +170,11 @@ class GitHubPullRequests:
             head_ref = head.get("ref") if isinstance(head, dict) else None
             if head_ref not in {head_branch, f"{remote.owner}:{head_branch}"}:
                 continue
+            head_repo = head.get("repo") if isinstance(head, dict) else None
+            head_full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
+            if isinstance(head_full_name, str) and head_full_name.lower() != remote.path.lower():
+                # Same branch name from a fork in the same owner namespace.
+                continue
             return _existing_result(
                 self.provider,
                 _optional_int(item.get("number")),

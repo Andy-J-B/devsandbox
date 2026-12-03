@@ -204,10 +204,21 @@ async def test_github_returns_existing_open_pull_request() -> None:
                 200,
                 json=[
                     {
+                        "number": 99,
+                        "html_url": "https://github.com/acme/fork/pull/99",
+                        "head": {
+                            "ref": "devsandbox/proj-1/staging",
+                            "repo": {"full_name": "acme/fork"},
+                        },
+                    },
+                    {
                         "number": 3,
                         "html_url": "https://github.com/acme/demo/pull/3",
-                        "head": {"ref": "devsandbox/proj-1/staging"},
-                    }
+                        "head": {
+                            "ref": "devsandbox/proj-1/staging",
+                            "repo": {"full_name": "acme/demo"},
+                        },
+                    },
                 ],
             )
         posts += 1
