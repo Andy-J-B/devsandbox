@@ -68,7 +68,9 @@ restrictions, and integrates validated changes into the **staging branch**
   `security.allow_push`. The orchestrator calls it after each successful
   integration when push is enabled, records a `push.finished` audit event, and
   treats a push failure as non-fatal (the local staging branch remains
-  authoritative and a later integration retries the non-force push).
+  authoritative and a later integration retries the non-force push). After a
+  successful push, opt-in PR creation can open a GitHub/GitLab pull request for
+  the staging branch; see [pullrequests.md](pullrequests.md).
 - `list_workspaces(project_id)`, `detect_interrupted_integration(repo)`,
   `recover_integration(repo)` — recovery helpers for plan 08.
 

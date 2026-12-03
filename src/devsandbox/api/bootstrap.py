@@ -17,6 +17,7 @@ from ..agents.fake import FakeScriptAdapter
 from ..agents.interfaces import AgentAdapter
 from ..agents.models import UsageLimiter
 from ..agents.opencode import OpenCodeAdapter
+from ..agents.secrets import SecretProvider
 from ..agents.usage import SqlUsageStore
 from ..audit.shipper import AuditShipper
 from ..audit.sinks import AuditSink, JsonlFileSink, WebhookSink
@@ -36,6 +37,7 @@ from ..planner.models import FailureRecord as PlannerFailureRecord
 from ..planner.models import Plan
 from ..planner.service import PlanService
 from ..planner.templates import TemplatePlanner
+from ..pullrequests.service import PullRequestService
 from ..sandbox.interfaces import SandboxManager
 from ..sandbox.manager import DockerSandboxManager
 from ..scheduler.config import SchedulerConfig
@@ -231,6 +233,10 @@ def build_container(
         config=orchestrator_config,
         storage=storage,
     )
+    pull_requests = PullRequestService(
+        resolved,
+        secret_resolver=SecretProvider(resolved),
+    )
 
     def plan_services(session: AsyncSession) -> PlanService:
         return PlanService(
@@ -265,6 +271,7 @@ def build_container(
         project_service=projects,
         recovery=recovery,
         storage=storage,
+        pull_requests=pull_requests,
         replanner=replanner,
     )
 

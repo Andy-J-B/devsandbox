@@ -11,6 +11,7 @@ from tests.fakes.agents import FakeAgentAdapter
 from tests.fakes.context import FakeContextManager
 from tests.fakes.gitmgr import FakeGitManager
 from tests.fakes.planner import FakePlanner
+from tests.fakes.pullrequests import FakePullRequestManager
 from tests.fakes.sandbox import FakeSandboxManager
 from tests.fakes.scheduler import FakeResourceMonitor, FakeScheduler
 from tests.fakes.validation import FakeValidator
@@ -19,9 +20,9 @@ from tests.planner_helpers import make_spec
 
 from devsandbox.agents.interfaces import AgentRunRequest, AgentRunResult
 from devsandbox.common.errors import OrchestratorAlreadyRunning, SandboxError
-from devsandbox.common.types import ProjectStatus, ResourceProfile, TaskStatus
+from devsandbox.common.types import ProjectStatus, RepoSource, ResourceProfile, TaskStatus
 from devsandbox.config.policy import SecurityPolicy
-from devsandbox.config.settings import ModelBudget
+from devsandbox.config.settings import ModelBudget, PullRequestSettings
 from devsandbox.db.models import EventModel, PlanModel, TaskModel
 from devsandbox.db.repositories import (
     AttemptRepo,
@@ -83,6 +84,7 @@ def _engine(
     replanner=None,
     faults=None,
     lease_holder=None,
+    pull_requests=None,
 ) -> OrchestratorEngine:
     git = git or FakeGitManager()
     context = context or FakeContextManager()
@@ -128,6 +130,7 @@ def _engine(
         scheduler_config=scheduler_config,
         replanner=replanner,
         faults=faults,
+        pull_requests=pull_requests,
         lease_holder=lease_holder,
         clock=clock,
         sleep=clock.sleep,
@@ -220,6 +223,176 @@ async def test_staging_push_failure_does_not_fail_the_task(db_engine, settings) 
     push_event = next(event for event in events if event.type == "push.finished")
     assert push_event.payload_json["status"] == "error"
     assert "remote refused" in push_event.payload_json["detail"]
+
+
+def _pull_request_settings(settings):  # type: ignore[no-untyped-def]
+    return settings.model_copy(
+        update={
+            "security": settings.security.model_copy(update={"allow_push": True}),
+            "pull_requests": PullRequestSettings(
+                enabled=True,
+                provider="github",
+                token_ref="github_token",
+            ),
+        }
+    )
+
+
+def _remote_spec():  # type: ignore[no-untyped-def]
+    return make_spec().model_copy(
+        update={"repo": RepoSource(url="https://github.com/acme/demo.git", ref="main")}
+    )
+
+
+async def test_pull_request_is_created_after_successful_push(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    agent = FakeAgentAdapter()
+    agent.queue_result(_result())
+    pull_requests = FakePullRequestManager()
+    engine = _engine(
+        maker,
+        _pull_request_settings(settings),
+        clock,
+        git=FakeGitManager(),
+        agent=agent,
+        pull_requests=pull_requests,
+    )
+
+    await engine.run_until_idle()
+
+    assert len(pull_requests.calls) == 1
+    spec = pull_requests.calls[0]
+    assert spec.project_id == "proj-1"
+    assert spec.project_name == "demo"
+    assert spec.repo_url == "https://github.com/acme/demo.git"
+    assert spec.head_branch == "devsandbox/proj-1/staging"
+    assert spec.base_branch == "main"
+    assert spec.staging_commit
+    async with maker() as session:
+        events = await EventRepo(session).list_for_project("proj-1", limit=100)
+    pr_events = [event for event in events if event.type == "pull_request.finished"]
+    assert len(pr_events) == 1
+    payload = pr_events[0].payload_json
+    assert payload["status"] == "created"
+    assert payload["provider"] == "github"
+    assert payload["number"] == 7
+    assert payload["url"] == "https://github.com/acme/project/pull/7"
+    assert payload["branch"] == "devsandbox/proj-1/staging"
+
+
+async def test_pull_request_is_skipped_when_push_fails(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    agent = FakeAgentAdapter()
+    agent.queue_result(_result())
+    pull_requests = FakePullRequestManager()
+    engine = _engine(
+        maker,
+        _pull_request_settings(settings),
+        clock,
+        git=_FailingPushGit(),
+        agent=agent,
+        pull_requests=pull_requests,
+    )
+
+    await engine.run_until_idle()
+
+    assert pull_requests.calls == []
+    async with maker() as session:
+        events = await EventRepo(session).list_for_project("proj-1", limit=100)
+    assert not [event for event in events if event.type == "pull_request.finished"]
+    task = await get_task(maker, "plan-1-t-a")
+    assert TaskStatus(task.status) is TaskStatus.COMPLETED
+
+
+async def test_pull_request_requires_explicit_policy(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    agent = FakeAgentAdapter()
+    agent.queue_result(_result())
+    pull_requests = FakePullRequestManager()
+    push_only = settings.model_copy(
+        update={"security": settings.security.model_copy(update={"allow_push": True})}
+    )
+    engine = _engine(
+        maker,
+        push_only,
+        clock,
+        git=FakeGitManager(),
+        agent=agent,
+        pull_requests=pull_requests,
+    )
+
+    await engine.run_until_idle()
+
+    assert pull_requests.calls == []
+    assert [call for call in engine.git.calls if call["op"] == "push_branch"]
+
+
+async def test_pull_request_error_is_non_fatal(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    agent = FakeAgentAdapter()
+    agent.queue_result(_result())
+    pull_requests = FakePullRequestManager()
+    pull_requests.error = RuntimeError("provider exploded")
+    engine = _engine(
+        maker,
+        _pull_request_settings(settings),
+        clock,
+        git=FakeGitManager(),
+        agent=agent,
+        pull_requests=pull_requests,
+    )
+
+    await engine.run_until_idle()
+
+    task = await get_task(maker, "plan-1-t-a")
+    assert TaskStatus(task.status) is TaskStatus.COMPLETED
+    async with maker() as session:
+        events = await EventRepo(session).list_for_project("proj-1", limit=100)
+    payload = next(event.payload_json for event in events if event.type == "pull_request.finished")
+    assert payload["status"] == "error"
+    assert "provider exploded" in payload["detail"]
+
+
+async def test_manual_ensure_pull_request_pushes_then_creates(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    pull_requests = FakePullRequestManager()
+    git = FakeGitManager()
+    engine = _engine(
+        maker,
+        _pull_request_settings(settings),
+        clock,
+        git=git,
+        pull_requests=pull_requests,
+    )
+
+    result = await engine.ensure_pull_request("proj-1")
+
+    assert result.status == "created"
+    assert len(pull_requests.calls) == 1
+    assert [call for call in git.calls if call["op"] == "push_branch"]
+
+
+async def test_manual_ensure_pull_request_respects_policy(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"])
+    pull_requests = FakePullRequestManager()
+    engine = _engine(maker, settings, clock, pull_requests=pull_requests)
+
+    result = await engine.ensure_pull_request("proj-1")
+
+    assert result.status == "skipped"
+    assert pull_requests.calls == []
 
 
 async def test_retry_then_success(db_engine, settings) -> None:

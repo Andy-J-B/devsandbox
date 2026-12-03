@@ -63,6 +63,7 @@ from ..db.repositories import (
 )
 from ..gitmgr.interfaces import ChangeSet, GitManager, IntegrationResult, Workspace
 from ..planner.models import FailureRecord as PlannerFailureRecord
+from ..pullrequests.interfaces import PullRequestManager, PullRequestResult, PullRequestSpec
 from ..sandbox.interfaces import SandboxManager
 from ..scheduler.config import SchedulerConfig
 from ..scheduler.interfaces import (
@@ -238,6 +239,7 @@ class OrchestratorEngine:
         project_service: Any | None = None,
         recovery: Any | None = None,
         storage: StorageJanitor | None = None,
+        pull_requests: PullRequestManager | None = None,
         faults: FaultInjector | None = None,
         lease_holder: str | None = None,
         clock: Callable[[], datetime] = utcnow,
@@ -272,6 +274,7 @@ class OrchestratorEngine:
         self.project_service = project_service
         self.recovery = recovery
         self.storage = storage
+        self.pull_requests = pull_requests
         self._last_storage_gc_at: datetime | None = None
         self.faults = faults or FaultInjector()
         self.lease_holder = lease_holder or (f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}")
@@ -1501,7 +1504,10 @@ class OrchestratorEngine:
             )
             await session.commit()
         await self.faults.checkpoint("after_integration_commit")
-        await self._push_staging(task.project_id)
+        if await self._push_staging(task.project_id):
+            # Pull/merge request creation is best-effort and only follows a
+            # successful push; the task is already validated and integrated.
+            await self._open_pull_request(task.project_id)
 
         outcome = TaskOutcomeNote(
             task_id=task.id,
@@ -1528,20 +1534,21 @@ class OrchestratorEngine:
         await self._remove_workspace(workspace, keep=False)
         await self._destroy_container(str(attempt_id))
 
-    async def _push_staging(self, project_id: str) -> None:
+    async def _push_staging(self, project_id: str) -> bool:
         """Best-effort mirror of the staging branch to the configured remote.
 
         Disabled unless ``security.allow_push`` is true.  A push failure never
         fails an already-integrated task: the canonical result is the local
         staging branch, and a later integration retries the same non-force
         push.  The git manager refuses ``main`` and non-``devsandbox/`` refs
-        even when push is enabled.
+        even when push is enabled.  Returns whether the remote now contains the
+        staging branch, which gates pull request creation.
         """
         if not self.policy.push_allowed():
-            return
+            return False
         project = await self._load_project(project_id)
         if project is None:
-            return
+            return False
         status = "skipped"
         branch = project.staging_branch or f"devsandbox/{project_id}/staging"
         remote_ref: str | None = None
@@ -1572,6 +1579,90 @@ class OrchestratorEngine:
                 },
             )
             await session.commit()
+        return status == "pushed"
+
+    async def ensure_pull_request(self, project_id: str) -> PullRequestResult:
+        """Push staging if allowed, then ensure one open PR/MR exists.
+
+        This is the explicit operator path (API/CLI).  It is idempotent and
+        non-fatal: a disabled policy or failed push returns ``skipped`` and
+        never mutates task/project state.
+        """
+        if not self.policy.pull_requests_allowed():
+            return PullRequestResult(
+                status="skipped",
+                detail=(
+                    "pull requests are disabled by policy "
+                    "(requires pull_requests.enabled and security.allow_push)"
+                ),
+            )
+        if not await self._push_staging(project_id):
+            return PullRequestResult(
+                status="skipped", detail="staging push did not succeed; no pull request was opened"
+            )
+        return await self._open_pull_request(project_id)
+
+    async def _open_pull_request(self, project_id: str) -> PullRequestResult:
+        """Ensure an open PR/MR for the staging branch; never raises."""
+        if not self.policy.pull_requests_allowed():
+            return PullRequestResult(
+                status="skipped", detail="pull requests are disabled by policy"
+            )
+        if self.pull_requests is None:
+            return PullRequestResult(
+                status="skipped", detail="no pull request manager is configured"
+            )
+        project = await self._load_project(project_id)
+        if project is None:
+            return PullRequestResult(status="skipped", detail="project not found")
+        repo = repo_handle_for_project(project)
+        if not repo.url:
+            return PullRequestResult(
+                status="skipped", detail="project has no remote URL; nothing to open a PR against"
+            )
+        branch = repo.staging_branch or project.staging_branch
+        if not branch:
+            branch = f"devsandbox/{project_id}/staging"
+        base_branch = self.settings.pull_requests.base_branch or project.main_branch or "main"
+        staging_commit: str | None = None
+        try:
+            staging_commit = await self.git.staging_head(repo)
+        except Exception:
+            staging_commit = None
+        spec = PullRequestSpec(
+            project_id=project_id,
+            project_name=project.name,
+            repo_url=repo.url,
+            head_branch=branch,
+            base_branch=base_branch,
+            # The service renders the configured title template.
+            title="",
+            staging_commit=staging_commit,
+        )
+        try:
+            result = await self.pull_requests.ensure_pull_request(spec)
+        except Exception as exc:
+            result = PullRequestResult(
+                status="error",
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+        async with self._session_factory() as session:
+            await events.emit_event(
+                session,
+                project_id=project_id,
+                event_type=events.PULL_REQUEST_FINISHED,
+                payload={
+                    "status": result.status,
+                    "provider": result.provider,
+                    "number": result.number,
+                    "url": result.url,
+                    "branch": branch,
+                    "base_branch": base_branch,
+                    "detail": result.detail,
+                },
+            )
+            await session.commit()
+        return result
 
     # ================================================================== failures
     async def _handle_failure(

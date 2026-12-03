@@ -24,6 +24,7 @@ VALIDATION_FINISHED = "validation.finished"
 INTEGRATION_PREPARED = "integration.prepared"
 INTEGRATION_FINISHED = "integration.finished"
 PUSH_FINISHED = "push.finished"
+PULL_REQUEST_FINISHED = "pull_request.finished"
 TASK_RETRY_SCHEDULED = "task.retry_scheduled"
 TASK_EXHAUSTED = "task.exhausted"
 TASK_CANCELLED = "task.cancelled"
@@ -129,6 +130,7 @@ __all__ = [
     "PROJECT_REPLAN_REQUESTED",
     "PROJECT_RESUMED",
     "PROJECT_STARTED",
+    "PULL_REQUEST_FINISHED",
     "PUSH_FINISHED",
     "RECOVERY_ACTION",
     "RECOVERY_COMPLETED",
