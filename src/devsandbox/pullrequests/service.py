@@ -67,6 +67,15 @@ class PullRequestService:
         mismatch = _provider_host_mismatch(provider, remote)
         if mismatch is not None:
             return PullRequestResult(status="skipped", detail=mismatch)
+        api_base = config.api_base or default_api_base(provider, remote)
+        if api_base is None:
+            return PullRequestResult(
+                status="skipped",
+                detail=(
+                    "pull_requests.api_base is required for a self-hosted provider "
+                    "(never derive an API host from a spec-controlled remote URL)"
+                ),
+            )
         if not config.token_ref:
             return PullRequestResult(
                 status="error",
@@ -82,16 +91,6 @@ class PullRequestService:
                 provider=provider,
                 detail=get_redactor().redact_text(
                     f"cannot resolve pull request token: {type(exc).__name__}: {exc}"
-                ),
-            )
-
-        api_base = config.api_base or default_api_base(provider, remote)
-        if api_base is None:
-            return PullRequestResult(
-                status="skipped",
-                detail=(
-                    "pull_requests.api_base is required for a self-hosted provider "
-                    "(never derive an API host from a spec-controlled remote URL)"
                 ),
             )
         title = get_redactor().redact_text(_render_title(config.title_template, spec))
