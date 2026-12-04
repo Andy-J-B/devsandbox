@@ -1572,6 +1572,17 @@
             ],
             "title": "Active Plan Id"
           },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
           "counts": {
             "$ref": "#/components/schemas/ReportCounts"
           },

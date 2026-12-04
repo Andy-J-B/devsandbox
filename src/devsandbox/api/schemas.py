@@ -44,6 +44,7 @@ class ProjectSummary(BaseModel):
     repo_source: str | None = None
     repo_path: str | None = None
     main_branch: str
+    base_branch: str | None = None
     staging_branch: str
     active_plan_id: str | None = None
     counts: ReportCounts = Field(default_factory=ReportCounts)

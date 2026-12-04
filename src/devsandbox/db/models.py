@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     Index,
@@ -52,6 +53,10 @@ class ProjectModel(Base):
     repo_source_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     repo_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     main_branch: Mapped[str] = mapped_column(String(255), nullable=False, default="main")
+    # Nullable for normal/manual projects.  CI repairs record the failed run's
+    # base branch so a later task integration opens a PR against the right
+    # target without changing the project's main branch.
+    base_branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
     staging_branch: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     active_plan_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     settings_override_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -291,6 +296,69 @@ class UsageCounterModel(Base):
     )
     tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class CiFailureModel(Base):
+    """One CI failure observed by the repair intake worker (plan 13)."""
+
+    __tablename__ = "ci_failures"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "repository",
+            "run_id",
+            "run_attempt",
+            name="uq_ci_failures_run_attempt",
+        ),
+        UniqueConstraint(
+            "provider",
+            "delivery_id",
+            name="uq_ci_failures_delivery_id",
+        ),
+        Index("ix_ci_failures_repository_sha", "repository", "head_sha"),
+        Index("ix_ci_failures_status_created", "status", "created_at"),
+        Index("ix_ci_failures_fingerprint", "fingerprint"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid_str, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="github")
+    repository: Mapped[str] = mapped_column(String(255), nullable=False)
+    repo_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    run_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    run_attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    workflow_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    workflow_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    event: Mapped[str] = mapped_column(String(32), nullable=False)
+    conclusion: Mapped[str] = mapped_column(String(32), nullable=False)
+    head_branch: Mapped[str] = mapped_column(String(255), nullable=False)
+    head_sha: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_branch: Mapped[str] = mapped_column(String(255), nullable=False)
+    pr_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="received")
+    reason: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pr_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    diagnostics_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    log_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    delivery_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    verification_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verification_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    verification_run_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    verification_conclusion: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    verification_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pr_ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Continuation depth.  ``0`` is the first repair project; one bounded
+    # continuation records ``1`` on the same failure row.
+    repair_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    claimed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
