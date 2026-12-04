@@ -4609,7 +4609,8 @@
               "enum": [
                 "json",
                 "markdown",
-                "html"
+                "html",
+                "pdf"
               ],
               "title": "Format",
               "type": "string"

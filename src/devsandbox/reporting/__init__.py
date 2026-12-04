@@ -18,6 +18,7 @@ from .models import (
     ReportTask,
     ReportTestAggregate,
 )
+from .pdf import render_pdf
 from .render import render_html, render_json, render_markdown
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "render_html",
     "render_json",
     "render_markdown",
+    "render_pdf",
 ]

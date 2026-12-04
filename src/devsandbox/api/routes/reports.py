@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ...reporting.builder import build_report
 from ...reporting.models import ProjectReport
+from ...reporting.pdf import render_pdf
 from ...reporting.render import render_html, render_markdown
 from ..queries import load_project
 from ._common import get_container
@@ -20,7 +21,9 @@ router = APIRouter(tags=["report"])
 async def get_report(
     request: Request,
     project_id: str,
-    response_format: Literal["json", "markdown", "html"] = Query(default="json", alias="format"),
+    response_format: Literal["json", "markdown", "html", "pdf"] = Query(
+        default="json", alias="format"
+    ),
 ) -> Any:
     """Return a read-only, deterministic report of the current DB state."""
     container = get_container(request)
@@ -40,6 +43,12 @@ async def get_report(
         return PlainTextResponse(render_markdown(report))
     if response_format == "html":
         return HTMLResponse(render_html(report))
+    if response_format == "pdf":
+        return Response(
+            content=render_pdf(report),
+            media_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="devsandbox-report.pdf"'},
+        )
     return report
 
 

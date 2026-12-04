@@ -233,6 +233,11 @@ def test_full_supervised_flow(cli_settings, tmp_path) -> None:
     assert json_report.exit_code == 0
     assert _json(json_report)["header"]["project_id"] == project_id
 
+    pdf_out = tmp_path / "report.pdf"
+    pdf_report = _invoke("--local", "report", project_id, "--format", "pdf", "--out", str(pdf_out))
+    assert pdf_report.exit_code == 0, pdf_report.stdout + pdf_report.stderr
+    assert pdf_out.read_bytes().startswith(b"%PDF-1.4")
+
 
 def test_approve_records_note_conditions_and_warning_acknowledgement(
     cli_settings, tmp_path

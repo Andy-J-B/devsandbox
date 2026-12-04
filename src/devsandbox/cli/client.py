@@ -100,6 +100,8 @@ class ApiClient:
         content_type = response.headers.get("content-type", "")
         if "application/json" in content_type:
             return response.json()
+        if "application/pdf" in content_type or "application/octet-stream" in content_type:
+            return response.content
         return response.text
 
     async def _text(
@@ -394,6 +396,15 @@ class ApiClient:
                 headers={"Accept": "application/json"},
             )
         return await self._text(f"/v1/projects/{project_id}/report", params={"format": fmt})
+
+    async def report_pdf(self, project_id: str) -> bytes:
+        value = await self._request(
+            "GET",
+            f"/v1/projects/{project_id}/report",
+            params={"format": "pdf"},
+            headers={"Accept": "application/pdf"},
+        )
+        return value if isinstance(value, bytes) else bytes(value or b"")
 
 
 def _local_token(settings: DevSandboxSettings, token: str | None) -> str:

@@ -403,6 +403,11 @@ async def test_supervised_flow_end_to_end(api) -> None:
     report_html = await client.get(f"/v1/projects/{project_id}/report?format=html", headers=HEADERS)
     assert report_html.status_code == 200
     assert "<html" in report_html.text.lower()
+    assert "<table>" in report_html.text
+    report_pdf = await client.get(f"/v1/projects/{project_id}/report?format=pdf", headers=HEADERS)
+    assert report_pdf.status_code == 200
+    assert report_pdf.headers["content-type"] == "application/pdf"
+    assert report_pdf.content.startswith(b"%PDF-1.4")
 
     artifacts = await client.get(f"/v1/projects/{project_id}/artifacts", headers=HEADERS)
     assert artifacts.status_code == 200

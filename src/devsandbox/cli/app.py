@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -1132,19 +1133,23 @@ def report(
     ctx: typer.Context,
     project: str = typer.Argument(...),
     out: Path | None = typer.Option(None, "--out", "-o", help="Write the report to a file."),
-    fmt: str = typer.Option("markdown", "--format", help="markdown|json|html"),
+    fmt: str = typer.Option("markdown", "--format", help="markdown|json|html|pdf"),
 ) -> None:
     """Render the current project report (read-only and deterministic)."""
     state = _state(ctx)
-    if fmt not in {"markdown", "json", "html"}:
-        typer.secho("format must be markdown, json, or html", fg="red", err=True)
+    if fmt not in {"markdown", "json", "html", "pdf"}:
+        typer.secho("format must be markdown, json, html, or pdf", fg="red", err=True)
         raise typer.Exit(code=2)
     selected = "json" if state.json_output else fmt
 
     async def _run() -> Any:
         async with _client(state) as client:
             detail = await client.get_project(project)
-            payload = await client.report(project, fmt=selected)
+            payload = (
+                await client.report_pdf(project)
+                if selected == "pdf"
+                else await client.report(project, fmt=selected)
+            )
             return detail, payload
 
     try:
@@ -1153,13 +1158,22 @@ def report(
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(code=2) from exc
 
-    text = payload if isinstance(payload, str) else json.dumps(payload, indent=2, default=str)
-    if out is None:
-        typer.echo(text)
+    if isinstance(payload, bytes):
+        if out is None:
+            sys.stdout.buffer.write(payload)
+            sys.stdout.buffer.flush()
+        else:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(payload)
+            typer.secho(f"wrote report to {out}", fg="green", err=True)
     else:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(text + ("\n" if not text.endswith("\n") else ""), encoding="utf-8")
-        typer.secho(f"wrote report to {out}", fg="green", err=True)
+        text = payload if isinstance(payload, str) else json.dumps(payload, indent=2, default=str)
+        if out is None:
+            typer.echo(text)
+        else:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(text + ("\n" if not text.endswith("\n") else ""), encoding="utf-8")
+            typer.secho(f"wrote report to {out}", fg="green", err=True)
     _exit_if_failed((detail or {}).get("status"))
 
 

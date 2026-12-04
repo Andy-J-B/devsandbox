@@ -22,6 +22,7 @@ from devsandbox.db.models import (
     TaskModel,
 )
 from devsandbox.reporting.builder import build_report
+from devsandbox.reporting.pdf import render_pdf
 from devsandbox.reporting.render import render_html, render_json, render_markdown
 
 SCENARIOS = [
@@ -72,6 +73,23 @@ async def test_report_matches_golden_files(db_engine, tmp_path, scenario) -> Non
     assert markdown_path.exists(), f"missing golden file {markdown_path}; run UPDATE_GOLDEN=1"
     assert payload == json_path.read_text(encoding="utf-8")
     assert markdown == markdown_path.read_text(encoding="utf-8")
+
+
+async def test_html_and_pdf_exports_are_self_contained(db_engine, tmp_path) -> None:
+    report = await _build(db_engine, tmp_path, "all_success")
+
+    rendered = render_html(report)
+    assert rendered.startswith("<!doctype html>")
+    assert "<table>" in rendered
+    assert 'class="diff"' in rendered
+    assert "/v1/projects/proj-all_success/artifacts/" in rendered
+
+    first = render_pdf(report)
+    second = render_pdf(report)
+    assert first == second
+    assert first.startswith(b"%PDF-1.4")
+    assert first.rstrip().endswith(b"%%EOF")
+    assert b"DevSandbox report" in first
 
 
 async def test_context_artifacts_are_linked(db_engine, tmp_path) -> None:

@@ -14,11 +14,13 @@ report = await build_report(project_id, session_factory, settings=settings)
 The API and CLI render it via:
 
 - `reporting/render.py` — `render_json(report)`, `render_markdown(report)`,
-  `render_html(report)` (HTML-lite)
-- `GET /v1/projects/{id}/report?format=json|markdown|html`
+  `render_html(report)` (semantic HTML with inline CSS)
+- `reporting/pdf.py` — `render_pdf(report)` (dependency-free, deterministic
+  PDF 1.4 built from the Markdown rendering)
+- `GET /v1/projects/{id}/report?format=json|markdown|html|pdf`
 - `GET /v1/projects/{id}/artifacts` and `.../artifacts/{artifact_id}` for
   report-linked context artifacts (content is redacted)
-- `devsandbox report PROJECT [--format ...] [--out FILE]`
+- `devsandbox report PROJECT [--format markdown|json|html|pdf] [--out FILE]`
 
 ## Contents (spec §13 item 13)
 
@@ -56,6 +58,16 @@ The builder lists versioned `context_artifacts` newest first. Each
 returns the same metadata plus `content`, passed through the shared redaction
 filter. Markdown renders the list as a table of links. Artifact rows are
 read-only: reports never create, update, or mark artifacts stale.
+
+## HTML and PDF
+
+HTML is a real self-contained document (headings, tables, lists, diff
+`<details>`, artifact links, inline CSS) rather than escaped Markdown. The PDF
+renderer uses only the standard library: it converts the Markdown rendering to
+wrapped text, lays it out with built-in Helvetica/Courier fonts, paginates, and
+writes a valid PDF 1.4 byte stream. Both renderers escape every free-text value
+before output, and identical reports produce byte-identical PDFs (no
+timestamps or random IDs are added).
 
 ## Determinism and redaction
 
