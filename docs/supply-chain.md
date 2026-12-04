@@ -106,9 +106,19 @@ Then pin the verified digest in `DEVSANDBOX_AGENT__IMAGE`,
   are routinely patched.
 - **Base image hygiene**: each Dockerfile runs `apt-get upgrade -y` before
   installing packages, so Debian security updates published after the pinned
-  base digest are applied. The validator copies Node/npm from the official Node
-  image because Debian's `nodejs`/`npm` packages bundled an unpatched
-  `handlebars` with fixable critical CVEs.
+  base digest are applied. Because buildx would otherwise reuse the cached
+  `apt-get` layer forever, every runtime Dockerfile takes an
+  `APT_CACHE_BUSTER` build arg and CI passes `github.run_id`; the local
+  `scripts/supply-chain.sh` and image build scripts pass the current UTC date.
+  The validator copies Node/npm from the official Node image because Debian's
+  `nodejs`/`npm` packages bundled an unpatched `handlebars` with fixable
+  critical CVEs.
+- **Patched npm**: Node 22 ships npm 10, whose bundled `cross-spawn` 7.0.6 is a
+  fixable critical advisory. The agent and validator images install
+  `npm@11.21.3` and fail the build if the reported version differs. npm 12 also
+  drops the vulnerable tree, but it blocks lifecycle scripts by default, which
+  would break project installs inside the sandbox; revisit that trade-off when
+  npm 12 becomes the default.
 - **Fail threshold**: defaults to fixable `critical`. Lower it with
   `GRYPE_FAIL_ON` locally only for triage; the CI gate is defined by
   `GRYPE_GATE_SEVERITY` in the workflow.

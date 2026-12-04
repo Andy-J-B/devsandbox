@@ -5,9 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 IMAGE="${IMAGE:-devsandbox/egress-proxy:latest}"
+APT_CACHE_BUSTER="${APT_CACHE_BUSTER:-$(date -u +%Y-%m-%d)}"
 
 echo "==> building ${IMAGE}"
 docker build \
+  --build-arg "APT_CACHE_BUSTER=${APT_CACHE_BUSTER}" \
   -f docker/egress-proxy/Dockerfile \
   -t "${IMAGE}" \
   .

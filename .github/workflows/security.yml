@@ -78,6 +78,10 @@ jobs:
           file: ${{ matrix.dockerfile }}
           load: true
           tags: devsandbox/scan-${{ matrix.name }}:${{ github.sha }}
+          # The Debian security-update layer is cache-busted per run; otherwise
+          # cached layers freeze `apt-get upgrade` at stale package versions.
+          build-args: |
+            APT_CACHE_BUSTER=${{ github.run_id }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
@@ -145,6 +149,9 @@ jobs:
           tags: |
             ${{ steps.image.outputs.ref }}:${{ github.sha }}
             ${{ steps.image.outputs.ref }}:latest
+          # Match the scanned image exactly: rebuild the same apt layer.
+          build-args: |
+            APT_CACHE_BUSTER=${{ github.run_id }}
           cache-from: type=gha,scope=${{ matrix.name }}
 
       - name: install cosign

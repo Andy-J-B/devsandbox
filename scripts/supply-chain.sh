@@ -69,7 +69,11 @@ build_image() {
     return
   fi
   echo "==> building $image"
-  docker build -f "$(dockerfile_for "$name")" -t "$image" "$ROOT"
+  docker build \
+    --build-arg "APT_CACHE_BUSTER=${APT_CACHE_BUSTER:-$(date -u +%Y-%m-%d)}" \
+    -f "$(dockerfile_for "$name")" \
+    -t "$image" \
+    "$ROOT"
 }
 
 for name in $IMAGES; do

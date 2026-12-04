@@ -20,13 +20,18 @@ FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb
 # base-image bump (for example bookworm -> trixie) cannot leave the repository
 # pointing at the wrong distribution and break package resolution.
 ARG POSTGRES_CLIENT_MAJOR=17
+# Cache buster for the Debian security-update layer.  Layer caching would
+# otherwise freeze `apt-get upgrade` at the packages available when the base
+# digest was first built.  CI passes a per-run value.
+ARG APT_CACHE_BUSTER=dev
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN apt-get update \
+RUN echo "debian security updates as of ${APT_CACHE_BUSTER}" \
+    && apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         ca-certificates \

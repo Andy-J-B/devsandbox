@@ -15,6 +15,13 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[2]
 _WORKFLOW = _ROOT / ".github" / "workflows" / "security.yml"
 
+_RUNTIME_DOCKERFILES = [
+    _ROOT / "docker" / "agent-base" / "Dockerfile",
+    _ROOT / "docker" / "validator-base" / "Dockerfile",
+    _ROOT / "docker" / "egress-proxy" / "Dockerfile",
+    _ROOT / "docker" / "orchestrator" / "Dockerfile",
+]
+
 
 def _workflow() -> dict[str, Any]:
     return yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
@@ -156,15 +163,30 @@ def test_security_workflow_runs_on_pull_requests_and_a_schedule() -> None:
 
 
 def test_runtime_images_apply_debian_security_updates() -> None:
-    dockerfiles = [
+    for dockerfile in _RUNTIME_DOCKERFILES:
+        assert "apt-get upgrade -y" in dockerfile.read_text(encoding="utf-8"), dockerfile
+
+
+def test_runtime_images_cache_bust_the_debian_update_layer() -> None:
+    # Without a cache-busting build arg, buildx reuses the cached apt layer and
+    # freezes security updates at the packages available when it was first
+    # built.  The ARG must actually be referenced by the apt RUN instruction.
+    for dockerfile in _RUNTIME_DOCKERFILES:
+        text = dockerfile.read_text(encoding="utf-8")
+        assert "ARG APT_CACHE_BUSTER" in text, dockerfile
+        assert "${APT_CACHE_BUSTER}" in text, dockerfile
+
+
+def test_runtime_images_pin_a_patched_npm() -> None:
+    for dockerfile in (
         _ROOT / "docker" / "agent-base" / "Dockerfile",
         _ROOT / "docker" / "validator-base" / "Dockerfile",
-        _ROOT / "docker" / "egress-proxy" / "Dockerfile",
-        _ROOT / "docker" / "orchestrator" / "Dockerfile",
-    ]
-
-    for dockerfile in dockerfiles:
-        assert "apt-get upgrade -y" in dockerfile.read_text(encoding="utf-8"), dockerfile
+    ):
+        text = dockerfile.read_text(encoding="utf-8")
+        # Node 22 bundles npm 10, whose cross-spawn 7.0.6 is a fixable critical.
+        assert "ARG NPM_VERSION=11.21.3" in text, dockerfile
+        assert 'npm install -g --no-fund --no-audit "npm@${NPM_VERSION}"' in text, dockerfile
+        assert 'test "$(npm --version)" = "${NPM_VERSION}"' in text, dockerfile
 
 
 def test_validator_uses_upstream_node_instead_of_distro_packages() -> None:
@@ -177,9 +199,22 @@ def test_validator_uses_upstream_node_instead_of_distro_packages() -> None:
     assert "\n        npm \\\n" not in text
 
 
+def test_supply_chain_build_args_bust_the_apt_cache() -> None:
+    job = _job("supply-chain")
+    scan = _step(job, "build local image for scanning")
+    build_args = scan["with"]["build-args"]
+    assert "APT_CACHE_BUSTER=${{ github.run_id }}" in build_args
+
+    # The pushed image must match the scanned image, so the same build arg is
+    # required on the push step too.
+    push = _step(job, "push image by digest")
+    assert push["with"]["build-args"] == build_args
+
+
 def test_local_supply_chain_script_matches_the_ci_gate() -> None:
     text = (_ROOT / "scripts" / "supply-chain.sh").read_text(encoding="utf-8")
 
     assert 'FAIL_ON="${GRYPE_FAIL_ON:-critical}"' in text
     assert 'ONLY_FIXED="${GRYPE_ONLY_FIXED:-1}"' in text
     assert "grype_args+=(--only-fixed)" in text
+    assert "APT_CACHE_BUSTER=${APT_CACHE_BUSTER:-$(date -u +%Y-%m-%d)}" in text

@@ -15,13 +15,19 @@
 # Base image pinned by digest (python:3.12-slim).
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
+# Cache buster for the Debian security-update layer.  Layer caching would
+# otherwise freeze `apt-get upgrade` at the packages available when the base
+# digest was first built.  CI passes a per-run value.
+ARG APT_CACHE_BUSTER=dev
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # Apply Debian security updates for packages that were current when the base
 # digest was published (for example zlib).
-RUN apt-get update \
+RUN echo "debian security updates as of ${APT_CACHE_BUSTER}" \
+    && apt-get update \
     && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 

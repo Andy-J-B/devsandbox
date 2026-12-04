@@ -46,8 +46,17 @@ running the container. The accepted forms are:
 - OpenCode is installed at an exact version (`OPENCODE_VERSION`, default
   `1.19.5`), and the build fails if the installed CLI reports a different
   version.
+- npm is installed at an exact version (`NPM_VERSION`, default `11.21.3`) in the
+  agent and validator images. Node 22 bundles npm 10, whose `cross-spawn` 7.0.6
+  is a fixable critical advisory; 11.21.3 carries the patched dependency tree
+  without npm 12's default lifecycle-script blocking.
 - Validator Python tools are installed at exact versions:
   `pytest==9.2.0`, `pytest-asyncio==1.4.1.post1`, `ruff==0.17.4`.
+
+Every runtime Dockerfile also accepts `APT_CACHE_BUSTER`. Pass a fresh value
+(for example `--build-arg APT_CACHE_BUSTER="$(date -u +%Y-%m-%d)"`, or the CI
+run id) when you need `apt-get upgrade` to run again; otherwise Docker may reuse
+the cached layer and keep stale Debian packages.
 
 The optional API TLS proxy image is referenced by tag
 (`nginxinc/nginx-unprivileged:1.27-alpine`) in
@@ -67,7 +76,10 @@ Tags are fine:
 
 ```bash
 docker/agent-base/build.sh
-docker build -t devsandbox/validator:latest docker/validator-base
+docker build \
+  --build-arg APT_CACHE_BUSTER="$(date -u +%Y-%m-%d)" \
+  -t devsandbox/validator:latest \
+  docker/validator-base
 docker/egress-proxy/build.sh
 ```
 
@@ -146,7 +158,10 @@ floating tags:
 
    ```bash
    docker/agent-base/build.sh
-   docker build -t devsandbox/validator:latest docker/validator-base
+   docker build \
+     --build-arg APT_CACHE_BUSTER="$(date -u +%Y-%m-%d)" \
+     -t devsandbox/validator:latest \
+     docker/validator-base
    docker run --rm --network none devsandbox/validator:latest pytest --version
    ```
 

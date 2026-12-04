@@ -13,6 +13,15 @@ ARG OPENCODE_VERSION=1.19.5
 FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
 ARG OPENCODE_VERSION
+# Node 22 ships npm 10.x, whose bundled dependency tree contains cross-spawn
+# 7.0.6 (critical, GHSA-ghv9-86vm-4v8m).  npm 11.21.3 no longer bundles it;
+# npm 12 blocks lifecycle scripts by default, which would break project
+# installs in the sandbox.  See docs/supply-chain.md before changing this pin.
+ARG NPM_VERSION=11.21.3
+# Cache buster for the Debian security-update layer.  Layer caching would
+# otherwise freeze `apt-get upgrade` at the packages available when the base
+# digest was first built.  CI passes a per-run value.
+ARG APT_CACHE_BUSTER=dev
 ENV DEBIAN_FRONTEND=noninteractive \
     HOME=/home/agent \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
@@ -27,7 +36,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     OPENCODE_DISABLE_PROJECT_CONFIG=true \
     OPENCODE_DISABLE_EXTERNAL_SKILLS=true
 
-RUN apt-get update \
+RUN echo "debian security updates as of ${APT_CACHE_BUSTER}" \
+    && apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -40,9 +50,11 @@ RUN apt-get update \
         ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-# Pin OpenCode; the build fails if the pinned version cannot be installed or
-# does not report the expected version.
-RUN npm install -g --no-fund --no-audit "opencode-ai@${OPENCODE_VERSION}" \
+# Pin npm and OpenCode; the build fails if a pinned version cannot be installed
+# or reports something unexpected.
+RUN npm install -g --no-fund --no-audit "npm@${NPM_VERSION}" \
+    && test "$(npm --version)" = "${NPM_VERSION}" \
+    && npm install -g --no-fund --no-audit "opencode-ai@${OPENCODE_VERSION}" \
     && (test "$(opencode --version)" = "${OPENCODE_VERSION}" \
         || test "$(opencode --version)" = "v${OPENCODE_VERSION}") \
     && npm cache clean --force
