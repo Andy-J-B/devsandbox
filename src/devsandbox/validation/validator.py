@@ -127,6 +127,12 @@ def _report_from_results(
     tampering: TamperingSignal | None = None,
 ) -> ValidationReport:
     warnings = list(warnings or [])
+    warnings.extend(
+        f"flaky check {result.check}: passed on rerun {result.flaky_reruns} "
+        "after an initial failure"
+        for result in results
+        if result.flaky
+    )
     required_failures = [
         result for result in results if result.required and result.required_failure
     ]
@@ -355,6 +361,7 @@ class ValidatorImpl:
                 attempt_id=str(ws.attempt_id),
                 phase="task",
                 task_id=task.id,
+                changed_paths=cs.files_changed,
             )
         except Exception as exc:
             return _error_report(

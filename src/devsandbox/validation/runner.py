@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fnmatch
+import json
 import re
 import shlex
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -26,7 +28,7 @@ from ..common.types import AttemptId, CheckSpec, NetworkPolicy
 from ..config.policy import SecurityPolicy
 from ..sandbox.interfaces import SandboxManager, SandboxRequest, SandboxResult
 from .config import ValidationConfig
-from .models import CheckResult, FailureKind
+from .models import CheckResult, CoverageSummary, FailureKind
 
 _TRUNCATION_MARKER = "\n[... output truncated by devsandbox ...]\n"
 _ALLOWED_ATTEMPT_CHARS = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -129,8 +131,19 @@ def _infer_failure_kind(check: CheckSpec, status: str) -> FailureKind | None:
     return FailureKind.TEST_FAILURE
 
 
+def _junit_int(value: str | None) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _parse_junit(path: Path, max_bytes: int) -> tuple[int, int, int, int] | None:
-    """Return ``(total, failed, skipped, errors)`` from a JUnit XML file."""
+    """Return ``(total, failed, skipped, errors)`` from a JUnit XML file.
+
+    Handles single suites, nested ``<testsuites>`` containers, and reports that
+    omit aggregate attributes but still contain ``<testcase>`` children.
+    """
     try:
         with path.open("rb") as handle:
             data = handle.read(max_bytes)
@@ -140,24 +153,143 @@ def _parse_junit(path: Path, max_bytes: int) -> tuple[int, int, int, int] | None
 
     def _ints(element: ET.Element) -> tuple[int, int, int, int]:
         return (
-            int(element.attrib.get("tests", 0) or 0),
-            int(element.attrib.get("failures", 0) or 0),
-            int(element.attrib.get("skipped", 0) or 0),
-            int(element.attrib.get("errors", 0) or 0),
+            _junit_int(element.attrib.get("tests")),
+            _junit_int(element.attrib.get("failures")),
+            _junit_int(element.attrib.get("skipped")),
+            _junit_int(element.attrib.get("errors")),
         )
 
-    if root.tag == "testsuite":
-        return _ints(root)
-    if root.tag == "testsuites":
+    def _from_cases(element: ET.Element) -> tuple[int, int, int, int]:
         total = failed = skipped = errors = 0
-        for child in root.findall("testsuite"):
-            t, f, s, e = _ints(child)
-            total += t
-            failed += f
-            skipped += s
-            errors += e
+        for case in element.iter("testcase"):
+            total += 1
+            tags = {child.tag.rsplit("}", 1)[-1] for child in case}
+            if "failure" in tags:
+                failed += 1
+            elif "error" in tags:
+                errors += 1
+            elif "skipped" in tags:
+                skipped += 1
+        return total, failed, skipped, errors
+
+    if root.tag == "testsuite":
+        counts = _ints(root)
+        return counts if counts[0] else _from_cases(root)
+    if root.tag == "testsuites":
+        counts = _ints(root)
+        if counts[0]:
+            return counts
+        suites = list(root.findall("testsuite"))
+        if not suites:
+            return _from_cases(root)
+        total = failed = skipped = errors = 0
+        for suite in suites:
+            suite_counts = _ints(suite)
+            if not suite_counts[0]:
+                suite_counts = _from_cases(suite)
+            total += suite_counts[0]
+            failed += suite_counts[1]
+            skipped += suite_counts[2]
+            errors += suite_counts[3]
         return total, failed, skipped, errors
     return None
+
+
+def _parse_coverage(path: Path, max_bytes: int, requested_format: str) -> CoverageSummary | None:
+    """Parse Cobertura/coverage.py XML, JaCoCo XML, or an LCOV info file."""
+    try:
+        raw = path.read_bytes()[:max_bytes]
+    except OSError:
+        return None
+    text = raw.decode("utf-8", errors="replace")
+    fmt = requested_format
+    if fmt == "auto":
+        stripped = text.lstrip()
+        if path.suffix == ".info" or stripped.startswith("TN:") or "\nLF:" in text:
+            fmt = "lcov"
+        elif "<report" in text and "<counter" in text:
+            fmt = "jacoco"
+        else:
+            fmt = "cobertura"
+
+    if fmt == "lcov":
+        total = covered = 0
+        for line in text.splitlines():
+            if line.startswith("LF:"):
+                total += _junit_int(line[3:])
+            elif line.startswith("LH:"):
+                covered += _junit_int(line[3:])
+        if total <= 0:
+            return None
+        return CoverageSummary(
+            percent=round(covered / total * 100, 2),
+            lines_total=total,
+            lines_covered=covered,
+            source=path.name,
+            format="lcov",
+        )
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return None
+    if fmt == "jacoco":
+        total = covered = 0
+        for counter in root.iter("counter"):
+            if counter.attrib.get("type") != "LINE":
+                continue
+            total += _junit_int(counter.attrib.get("missed")) + _junit_int(
+                counter.attrib.get("covered")
+            )
+            covered += _junit_int(counter.attrib.get("covered"))
+        if total <= 0:
+            return None
+        return CoverageSummary(
+            percent=round(covered / total * 100, 2),
+            lines_total=total,
+            lines_covered=covered,
+            source=path.name,
+            format="jacoco",
+        )
+
+    rate = root.attrib.get("line-rate")
+    total = _junit_int(root.attrib.get("lines-valid"))
+    covered = _junit_int(root.attrib.get("lines-covered"))
+    if rate is None and total <= 0:
+        for element in root.iter():
+            if element.tag.rsplit("}", 1)[-1] != "coverage":
+                continue
+            rate = rate or element.attrib.get("line-rate")
+            total = total or _junit_int(element.attrib.get("lines-valid"))
+            covered = covered or _junit_int(element.attrib.get("lines-covered"))
+            if rate is not None or total > 0:
+                break
+    if total > 0:
+        percent = round(covered / total * 100, 2)
+    elif rate is not None:
+        try:
+            percent = round(float(rate) * 100, 2)
+        except ValueError:
+            return None
+    else:
+        return None
+    return CoverageSummary(
+        percent=percent,
+        lines_total=total or None,
+        lines_covered=covered if total > 0 else None,
+        source=path.name,
+        format="cobertura",
+    )
+
+
+def _selection_matches(changed_paths: Sequence[str], patterns: Sequence[str]) -> bool:
+    for path in changed_paths:
+        for pattern in patterns:
+            if fnmatch.fnmatch(path, pattern):
+                return True
+            if pattern.endswith("/") and path.startswith(pattern):
+                return True
+    return False
 
 
 class CheckRunner:
@@ -190,10 +322,12 @@ class CheckRunner:
         phase: str = "task",
         project_id: str | None = None,
         task_id: str | None = None,
+        changed_paths: Sequence[str] | None = None,
     ) -> list[CheckResult]:
-        """Run checks sequentially, honoring the optional short-circuit rule."""
+        """Run checks sequentially, honoring short-circuit and cache rules."""
         results: list[CheckResult] = []
         required_failed = False
+        cache: dict[str, CheckResult] = {}
         for index, check in enumerate(checks):
             if (
                 required_failed
@@ -210,6 +344,40 @@ class CheckRunner:
                     )
                 )
                 continue
+            if (
+                self._config.test_selection_enabled
+                and check.only_if_changed
+                and not check.required
+                and changed_paths is not None
+                and not _selection_matches(changed_paths, check.only_if_changed)
+            ):
+                results.append(
+                    CheckResult(
+                        check=check.name,
+                        status="skipped",
+                        required=check.required,
+                        reason="no changed paths matched test selection",
+                        command=self._display(check),
+                    )
+                )
+                continue
+            cache_key = (
+                json.dumps(check.model_dump(exclude={"name"}), sort_keys=True)
+                if self._config.reuse_identical_checks
+                else ""
+            )
+            cached = cache.get(cache_key) if cache_key else None
+            if cached is not None and cached.status != "error":
+                results.append(
+                    cached.model_copy(
+                        update={
+                            "check": check.name,
+                            "required": check.required,
+                            "reason": f"reused result from {cached.check}",
+                        }
+                    )
+                )
+                continue
             result = await self.run_check(
                 check,
                 workspace_path,
@@ -219,10 +387,73 @@ class CheckRunner:
                 project_id=project_id,
                 task_id=task_id,
             )
+            result = await self._detect_flaky(
+                check,
+                result,
+                workspace_path,
+                attempt_id=attempt_id,
+                index=index,
+                phase=phase,
+                project_id=project_id,
+                task_id=task_id,
+            )
             results.append(result)
+            if cache_key and result.status != "error":
+                cache[cache_key] = result
             if check.required and result.required_failure:
                 required_failed = True
         return results
+
+    async def _detect_flaky(
+        self,
+        check: CheckSpec,
+        result: CheckResult,
+        workspace_path: str | Path,
+        *,
+        attempt_id: str,
+        index: int,
+        phase: str,
+        project_id: str | None,
+        task_id: str | None,
+    ) -> CheckResult:
+        """Rerun failed test checks and record flakiness without hiding it."""
+        if (
+            self._config.flaky_reruns <= 0
+            or check.kind != "test"
+            or result.status not in {"failed", "timeout"}
+        ):
+            return result
+        original_reason = result.reason
+        for attempt in range(1, self._config.flaky_reruns + 1):
+            retry = await self.run_check(
+                check,
+                workspace_path,
+                attempt_id=f"{attempt_id}-flaky{attempt}",
+                index=index,
+                phase=phase,
+                project_id=project_id,
+                task_id=task_id,
+            )
+            if retry.status != "passed":
+                continue
+            if self._config.flaky_pass_on_retry:
+                retry.flaky = True
+                retry.flaky_reruns = attempt
+                retry.reason = (
+                    f"passed on flaky rerun {attempt} after: {original_reason}"
+                    if original_reason
+                    else f"passed on flaky rerun {attempt}"
+                )
+                return retry
+            result.flaky = True
+            result.flaky_reruns = attempt
+            result.reason = (
+                f"{original_reason}; passed on flaky rerun {attempt} (failure stands)"
+                if original_reason
+                else f"passed on flaky rerun {attempt} (failure stands)"
+            )
+            return result
+        return result
 
     async def run_check(
         self,
@@ -315,6 +546,7 @@ class CheckRunner:
                 self._config.max_output_bytes,
             )
             counts = self._junit_counts(check, workspace)
+            coverage = self._coverage(check, workspace)
             return self._classify(
                 check,
                 display,
@@ -323,6 +555,7 @@ class CheckRunner:
                 stderr_tail=stderr_tail,
                 output=combined,
                 counts=counts,
+                coverage=coverage,
             )
         finally:
             # Validation containers are always disposable.  The sandbox manager
@@ -360,10 +593,8 @@ class CheckRunner:
             stderr_tail=reason,
         )
 
-    def _junit_counts(self, check: CheckSpec, workspace: Path) -> tuple[int, int, int, int] | None:
-        if not check.junit_xml_path:
-            return None
-        raw = Path(check.junit_xml_path)
+    def _workspace_path(self, raw_path: str, workspace: Path) -> Path | None:
+        raw = Path(raw_path)
         if raw.is_absolute():
             # Only paths inside the mounted workspace are readable.
             parts = raw.parts
@@ -378,7 +609,23 @@ class CheckRunner:
                 return None
         except ValueError:
             return None
+        return target
+
+    def _junit_counts(self, check: CheckSpec, workspace: Path) -> tuple[int, int, int, int] | None:
+        if not check.junit_xml_path:
+            return None
+        target = self._workspace_path(check.junit_xml_path, workspace)
+        if target is None:
+            return None
         return _parse_junit(target, self._config.max_output_bytes)
+
+    def _coverage(self, check: CheckSpec, workspace: Path) -> CoverageSummary | None:
+        if not check.coverage_xml_path:
+            return None
+        target = self._workspace_path(check.coverage_xml_path, workspace)
+        if target is None:
+            return None
+        return _parse_coverage(target, self._config.max_output_bytes, check.coverage_format)
 
     def _classify(
         self,
@@ -390,6 +637,7 @@ class CheckRunner:
         stderr_tail: str,
         output: str,
         counts: tuple[int, int, int, int] | None,
+        coverage: CoverageSummary | None,
     ) -> CheckResult:
         duration = max(0.0, (result.finished_at - result.started_at).total_seconds())
         common: dict[str, Any] = {
@@ -411,6 +659,8 @@ class CheckRunner:
                 tests_skipped=skipped,
                 tests_errors=errors,
             )
+        if coverage is not None:
+            common["coverage"] = coverage
 
         if result.timed_out:
             return CheckResult(

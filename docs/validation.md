@@ -49,9 +49,12 @@ checks:
     success_regex: null
     failure_regex: "\\d+ failed"
     junit_xml_path: reports/junit.xml
+    coverage_xml_path: reports/coverage.xml
+    coverage_format: auto       # auto | cobertura | jacoco | lcov
     kind: test                  # test | lint | build | setup | other
     network: none               # none | allowlist | full
     allowed_hosts: []
+    only_if_changed: ["src/**"] # optional checks only; requires test selection
 ```
 
 - Shell strings run with `/bin/sh -lc`; argv lists are executed directly.
@@ -60,6 +63,10 @@ checks:
 - `expected_exit_codes` defaults to `[0]`. `success_regex` must match and
   `failure_regex` must not match the captured output.
 - JUnit XML is parsed for `tests_total/failed/skipped/errors` when present.
+  Aggregate suite attributes are preferred; missing counts are derived from
+  `<testcase>` children, including nested `<testsuites>`.
+- Coverage is parsed from Cobertura/coverage.py XML, JaCoCo XML, or an LCOV
+  `.info` file into `CheckResult.coverage` (`percent`, line counts, format).
 - Checks with `required: false` only warn unless
   `validation.fail_on_optional_failure` is enabled.
 - Required checks are validated before any container starts: a report with no
@@ -84,6 +91,24 @@ Each check gets a new container from the configured validator image:
 Dependency installation is not attempted at check time by default. Use a
 pre-baked validator image or a check that declares a `setup` kind and network
 access **only when policy permits it**; otherwise checks run offline.
+
+## Selection, flakiness, and caching
+
+These are opt-in settings; defaults preserve the deterministic full run.
+
+- **Test selection** (`validation.test_selection_enabled`, default `false`):
+  an **optional** check with `only_if_changed` globs is skipped when none of
+  the task's changed paths match. Required checks always run; selection cannot
+  silently skip required evidence.
+- **Flaky detection** (`validation.flaky_reruns`, `0..3`, default `0`): a
+  failed test check is rerun in fresh containers. If a rerun passes, the result
+  is marked `flaky=true` and a warning is recorded. By default the original
+  failure still stands; `flaky_pass_on_retry=true` explicitly allows the rerun
+  to pass. Each rerun uses a distinct deterministic container attempt id.
+- **Command caching** (`validation.reuse_identical_checks`, default `false`):
+  identical checks in the same validation run reuse the first non-error result
+  (different names allowed). The cache is per run and never persists across
+  revisions or attempts.
 
 ## Failure taxonomy
 
@@ -151,7 +176,8 @@ tell the next attempt to retry without code changes.
 ## Testing
 
 - `tests/unit/test_validation_runner.py` — pass/fail/timeout/error mapping,
-  output truncation/redaction, JUnit parsing, network policy, argv checks.
+  output truncation/redaction, JUnit/coverage parsing, test selection, flaky
+  reruns, identical-check reuse, network policy, argv checks.
 - `tests/unit/test_validation_prechecks.py` — no-change, restricted path, size,
   forbidden binary, expected files, missing workspace.
 - `tests/unit/test_validation_tampering.py` — deleted/skipped tests, removed

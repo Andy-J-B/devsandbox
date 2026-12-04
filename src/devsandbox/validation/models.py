@@ -42,6 +42,16 @@ class FailureKind(StrEnum):
     UNKNOWN = "unknown"
 
 
+class CoverageSummary(BaseModel):
+    """Line-coverage evidence parsed from a check's report file."""
+
+    percent: float | None = None
+    lines_total: int | None = None
+    lines_covered: int | None = None
+    source: str = ""
+    format: str = ""
+
+
 class CheckResult(BaseModel):
     """Outcome of one validation check.
 
@@ -63,6 +73,9 @@ class CheckResult(BaseModel):
     tests_failed: int | None = None
     tests_skipped: int | None = None
     tests_errors: int | None = None
+    coverage: CoverageSummary | None = None
+    flaky: bool = False
+    flaky_reruns: int = 0
     failure_kind: FailureKind | None = None
     command: str = ""
     container_id: str | None = None
@@ -202,6 +215,7 @@ __all__ = [
     "Blame",
     "CheckResult",
     "CheckStatus",
+    "CoverageSummary",
     "Evidence",
     "FailureKind",
     "ReportStatus",

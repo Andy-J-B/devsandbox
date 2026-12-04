@@ -208,6 +208,198 @@ async def test_junit_results_are_parsed(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_junit_testcases_fill_missing_aggregate_counts(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    reports.joinpath("junit.xml").write_text(
+        "<testsuites><testsuite>"
+        "<testcase name='a'/>"
+        "<testcase name='b'><failure/></testcase>"
+        "<testcase name='c'><skipped/></testcase>"
+        "</testsuite></testsuites>"
+    )
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path))
+    runner = _runner(sandbox, tmp_path)
+    result = await runner.run_check(
+        CheckSpec(name="tests", run="pytest", junit_xml_path="reports/junit.xml"),
+        tmp_path,
+        attempt_id="a1",
+    )
+
+    assert (result.tests_total, result.tests_failed, result.tests_skipped, result.tests_errors) == (
+        3,
+        1,
+        1,
+        0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "format_name", "percent", "total", "covered"),
+    [
+        (
+            "cobertura.xml",
+            '<coverage line-rate="0.75" lines-valid="100" lines-covered="75"/>',
+            "cobertura",
+            75.0,
+            100,
+            75,
+        ),
+        (
+            "jacoco.xml",
+            '<report><counter type="LINE" missed="2" covered="8"/></report>',
+            "jacoco",
+            80.0,
+            10,
+            8,
+        ),
+        (
+            "lcov.info",
+            "TN:\nSF:src/app.py\nLF:10\nLH:7\nend_of_record\n",
+            "lcov",
+            70.0,
+            10,
+            7,
+        ),
+    ],
+)
+async def test_coverage_reports_are_parsed(
+    tmp_path: Path,
+    filename: str,
+    content: str,
+    format_name: str,
+    percent: float,
+    total: int,
+    covered: int,
+) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir(exist_ok=True)
+    reports.joinpath(filename).write_text(content)
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path))
+    runner = _runner(sandbox, tmp_path)
+    result = await runner.run_check(
+        CheckSpec(
+            name="tests",
+            run="pytest",
+            coverage_xml_path=f"reports/{filename}",
+        ),
+        tmp_path,
+        attempt_id="a1",
+    )
+
+    assert result.coverage is not None
+    assert result.coverage.format == format_name
+    assert result.coverage.percent == percent
+    assert result.coverage.lines_total == total
+    assert result.coverage.lines_covered == covered
+
+
+@pytest.mark.asyncio
+async def test_test_selection_skips_unrelated_optional_checks(tmp_path: Path) -> None:
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path))
+    runner = _runner(
+        sandbox,
+        tmp_path,
+        config=ValidationConfig(test_selection_enabled=True),
+    )
+    checks = [
+        CheckSpec(
+            name="required-tests",
+            run="pytest",
+            required=True,
+            only_if_changed=["**/*.py"],
+        ),
+        CheckSpec(
+            name="docs-lint",
+            run="markdownlint",
+            required=False,
+            only_if_changed=["docs/**"],
+        ),
+    ]
+    results = await runner.run_checks(
+        checks,
+        tmp_path,
+        attempt_id="a1",
+        changed_paths=["README.md"],
+    )
+
+    assert results[0].status == "passed"
+    assert results[1].status == "skipped"
+    assert "test selection" in results[1].reason
+    assert len(sandbox.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_identical_checks_can_reuse_results(tmp_path: Path) -> None:
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path))
+    runner = _runner(
+        sandbox,
+        tmp_path,
+        config=ValidationConfig(reuse_identical_checks=True),
+    )
+    checks = [
+        CheckSpec(name="tests-a", run="pytest -q"),
+        CheckSpec(name="tests-b", run="pytest -q"),
+    ]
+    results = await runner.run_checks(checks, tmp_path, attempt_id="a1")
+
+    assert [result.status for result in results] == ["passed", "passed"]
+    assert results[1].reason == "reused result from tests-a"
+    assert len(sandbox.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_flaky_reruns_are_detected_without_hiding_the_failure(tmp_path: Path) -> None:
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path, exit_code=1, stderr="flaky"))
+    sandbox.queue_result(_result(tmp_path, exit_code=0))
+    runner = _runner(
+        sandbox,
+        tmp_path,
+        config=ValidationConfig(flaky_reruns=1),
+    )
+    results = await runner.run_checks(
+        [CheckSpec(name="tests", run="pytest", kind="test")],
+        tmp_path,
+        attempt_id="a1",
+    )
+    result = results[0]
+
+    assert result.status == "failed"
+    assert result.flaky is True
+    assert result.flaky_reruns == 1
+    assert "failure stands" in result.reason
+    assert len(sandbox.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_flaky_reruns_can_pass_when_explicitly_enabled(tmp_path: Path) -> None:
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path, exit_code=1))
+    sandbox.queue_result(_result(tmp_path, exit_code=0))
+    runner = _runner(
+        sandbox,
+        tmp_path,
+        config=ValidationConfig(flaky_reruns=1, flaky_pass_on_retry=True),
+    )
+    results = await runner.run_checks(
+        [CheckSpec(name="tests", run="pytest", kind="test")],
+        tmp_path,
+        attempt_id="a1",
+    )
+    result = results[0]
+
+    assert result.status == "passed"
+    assert result.flaky is True
+    assert result.flaky_reruns == 1
+    assert "passed on flaky rerun" in result.reason
+
+
+@pytest.mark.asyncio
 async def test_working_dir_escape_is_rejected(tmp_path: Path) -> None:
     sandbox = FakeSandboxManager()
     runner = _runner(sandbox, tmp_path)
@@ -320,6 +512,13 @@ async def test_optional_checks_can_be_short_circuited(tmp_path: Path) -> None:
     assert results[0].status == "failed"
     assert results[1].status == "skipped"
     assert len(sandbox.calls) == 1
+
+
+def test_flaky_reruns_are_bounded() -> None:
+    with pytest.raises(ValueError, match="between 0 and 3"):
+        ValidationConfig(flaky_reruns=4)
+    with pytest.raises(ValueError, match="between 0 and 3"):
+        ValidationConfig(flaky_reruns=-1)
 
 
 def test_safe_attempt_id() -> None:

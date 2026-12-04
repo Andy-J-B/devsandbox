@@ -130,6 +130,9 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
   - `short_circuit_on_required_failure`, `fail_on_optional_failure`,
     `require_required_check`, `keep_scratch_on_failure`
   - `assert_removal_threshold`, `forbidden_extensions`, `test_config_patterns`
+  - `test_selection_enabled` (default `false`), `flaky_reruns` (`0..3`,
+    default `0`), `flaky_pass_on_retry` (default `false`),
+    `reuse_identical_checks` (default `false`)
 - `secrets`: provider mapping name → env var on host or file path
 
 Security policy is derived only from settings via

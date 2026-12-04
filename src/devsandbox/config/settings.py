@@ -522,6 +522,10 @@ class ValidationSettings(BaseModel):
     require_required_check: bool = True
     keep_scratch_on_failure: bool = False
     assert_removal_threshold: int = 2
+    test_selection_enabled: bool = False
+    flaky_reruns: int = 0
+    flaky_pass_on_retry: bool = False
+    reuse_identical_checks: bool = False
     forbidden_extensions: list[str] = Field(
         default_factory=lambda: [
             ".exe",
@@ -564,6 +568,13 @@ class ValidationSettings(BaseModel):
     def _threshold_non_negative(cls, value: int) -> int:
         if value < 0:
             raise ValueError("assert_removal_threshold must be >= 0")
+        return value
+
+    @field_validator("flaky_reruns")
+    @classmethod
+    def _bounded_flaky_reruns(cls, value: int) -> int:
+        if not 0 <= value <= 3:
+            raise ValueError("flaky_reruns must be between 0 and 3")
         return value
 
 

@@ -180,9 +180,12 @@ class CheckSpec(BaseModel):
     success_regex: str | None = None
     failure_regex: str | None = None
     junit_xml_path: str | None = None
+    coverage_xml_path: str | None = None
+    coverage_format: Literal["auto", "cobertura", "jacoco", "lcov"] = "auto"
     kind: Literal["test", "lint", "build", "setup", "other"] = "other"
     network: Literal["none", "allowlist", "full"] = "none"
     allowed_hosts: list[str] = Field(default_factory=list)
+    only_if_changed: list[str] = Field(default_factory=list)
 
     @field_validator("allowed_hosts")
     @classmethod

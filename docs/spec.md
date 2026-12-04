@@ -31,6 +31,8 @@ validation:
       kind: test
       expected_exit_codes: [0]
       junit_xml_path: reports/junit.xml
+      coverage_xml_path: reports/coverage.xml
+      coverage_format: auto
     - name: lint
       run: ["ruff", "check", "."]
       required: false

@@ -570,6 +570,28 @@
             "title": "Allowed Hosts",
             "type": "array"
           },
+          "coverage_format": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "cobertura",
+              "jacoco",
+              "lcov"
+            ],
+            "title": "Coverage Format",
+            "type": "string"
+          },
+          "coverage_xml_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Xml Path"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
@@ -631,6 +653,13 @@
             ],
             "title": "Network",
             "type": "string"
+          },
+          "only_if_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Only If Changed",
+            "type": "array"
           },
           "required": {
             "default": true,

@@ -16,6 +16,8 @@
       "checks": [
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -25,6 +27,7 @@
           "kind": "other",
           "name": "tests",
           "network": "none",
+          "only_if_changed": [],
           "required": true,
           "run": "pytest -q",
           "success_regex": null,
@@ -33,6 +36,8 @@
         },
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -42,6 +47,7 @@
           "kind": "other",
           "name": "lint",
           "network": "none",
+          "only_if_changed": [],
           "required": false,
           "run": "ruff check .",
           "success_regex": null,
@@ -77,6 +83,8 @@
       "checks": [
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -86,6 +94,7 @@
           "kind": "other",
           "name": "tests",
           "network": "none",
+          "only_if_changed": [],
           "required": true,
           "run": "pytest -q",
           "success_regex": null,
@@ -94,6 +103,8 @@
         },
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -103,6 +114,7 @@
           "kind": "other",
           "name": "lint",
           "network": "none",
+          "only_if_changed": [],
           "required": false,
           "run": "ruff check .",
           "success_regex": null,
@@ -140,6 +152,8 @@
       "checks": [
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -149,6 +163,7 @@
           "kind": "other",
           "name": "tests",
           "network": "none",
+          "only_if_changed": [],
           "required": true,
           "run": "pytest -q",
           "success_regex": null,
@@ -157,6 +172,8 @@
         },
         {
           "allowed_hosts": [],
+          "coverage_format": "auto",
+          "coverage_xml_path": null,
           "env": {},
           "expected_exit_codes": [
             0
@@ -166,6 +183,7 @@
           "kind": "other",
           "name": "lint",
           "network": "none",
+          "only_if_changed": [],
           "required": false,
           "run": "ruff check .",
           "success_regex": null,
