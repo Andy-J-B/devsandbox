@@ -11,6 +11,7 @@ from devsandbox.common.types import CheckSpec, CommandConfidence
 from devsandbox.context.analyzer import RepoAnalyzer, analyze_repo
 from devsandbox.context.detectors import DEFAULT_DETECTORS, Detection, Detector, RepoFiles
 from devsandbox.context.detectors.python import PythonDetector
+from devsandbox.context.detectors.rust import RustDetector
 
 
 def _commands(profile, kind: str) -> dict[str, tuple[str, str]]:
@@ -74,6 +75,54 @@ async def test_go_profile(tmp_path) -> None:
     assert "go vet ./..." in _commands(profile, "lint")
     assert profile.environment_hints["go_version"] == "1.22"
     assert "*_test.go" in profile.test_layout
+
+
+async def test_rust_workspace_profile(tmp_path) -> None:
+    fixture = build_fixture_repo(tmp_path, "rust-workspace")
+    profile = await analyze_repo(fixture.handle, fixture.revision)
+
+    assert profile.primary_language == "Rust"
+    assert profile.package_managers == ["cargo"]
+    assert {"Axum", "Tokio", "Serde"} <= set(profile.frameworks)
+    assert _commands(profile, "test")["cargo test --workspace"] == (
+        "Cargo.toml workspace",
+        "high",
+    )
+    assert "cargo build --workspace" in _commands(profile, "build")
+    assert "cargo clippy --workspace -- -D warnings" in _commands(profile, "lint")
+    assert profile.environment_hints["rust_version"] == "1.79.0"
+    assert profile.environment_hints["cargo_workspace"] == "crates/api, crates/core"
+    assert {"tests/", "benches/"} <= set(profile.test_layout)
+    assert {"rustfmt", "clippy"} <= set(profile.conventions)
+    assert {"Cargo.toml", "crates/api/Cargo.toml", "crates/core/Cargo.toml"} <= set(
+        profile.manifests
+    )
+
+
+def test_rust_detector_handles_single_crate_and_workspace_members() -> None:
+    single = RepoFiles(
+        paths=("Cargo.toml", "src/lib.rs"),
+        contents={
+            "Cargo.toml": (
+                "[package]\nname='single'\nversion='0.1.0'\n[dependencies]\naxum='0.7'\n"
+            )
+        },
+    )
+    detection = RustDetector().detect(single)
+    assert detection.test_commands[0].command == "cargo test"
+    assert "Axum" in detection.frameworks
+
+    workspace = RepoFiles(
+        paths=("Cargo.toml", "crates/api/Cargo.toml"),
+        contents={
+            "Cargo.toml": (
+                "[workspace]\nmembers=['crates/api']\n[workspace.dependencies]\naxum='0.7'\n"
+            )
+        },
+    )
+    detection = RustDetector().detect(workspace)
+    assert detection.test_commands[0].command == "cargo test --workspace"
+    assert detection.environment_hints["cargo_workspace"] == "crates/api"
 
 
 async def test_mixed_profile(tmp_path) -> None:
@@ -182,6 +231,7 @@ def test_python_detector_is_independently_testable() -> None:
         ("python-pytest", "Python"),
         ("node-jest", "TypeScript"),
         ("go", "Go"),
+        ("rust-workspace", "Rust"),
     ],
 )
 async def test_primary_language_detection(tmp_path, fixture_name, expected_language) -> None:

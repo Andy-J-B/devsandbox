@@ -9,13 +9,51 @@ from ...common.types import CommandConfidence, DetectedCommand
 from .base import Detection, RepoFiles
 
 _FRAMEWORKS: dict[str, str] = {
-    "axum": "Axum",
     "actix-web": "Actix Web",
+    "axum": "Axum",
+    "diesel": "Diesel",
+    "poem": "Poem",
     "rocket": "Rocket",
-    "warp": "Warp",
-    "tonic": "gRPC",
+    "salvo": "Salvo",
+    "sea-orm": "SeaORM",
+    "serde": "Serde",
+    "sqlx": "SQLx",
+    "tide": "Tide",
     "tokio": "Tokio",
+    "tonic": "gRPC",
+    "tower-http": "Tower",
+    "warp": "Warp",
 }
+
+
+def _workspace(data: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Return ``(is_workspace, members)`` for a parsed Cargo manifest."""
+    workspace = data.get("workspace")
+    if not isinstance(workspace, dict):
+        return False, []
+    members = workspace.get("members")
+    if not isinstance(members, list):
+        return True, []
+    return True, sorted(str(member) for member in members)
+
+
+def _toolchain_channel(files: RepoFiles, path: str) -> str:
+    """Return the pinned Rust channel from a toolchain file."""
+    text = files.read(path)
+    if not text:
+        return ""
+    if path.endswith(".toml"):
+        try:
+            data = tomllib.loads(text)
+        except (tomllib.TOMLDecodeError, ValueError):
+            return ""
+        toolchain = data.get("toolchain")
+        if isinstance(toolchain, dict):
+            channel = toolchain.get("channel")
+            if isinstance(channel, str):
+                return channel.strip()
+        return ""
+    return text.strip().splitlines()[0].strip()
 
 
 def _cargo(files: RepoFiles, path: str) -> dict[str, Any]:
@@ -43,53 +81,62 @@ class RustDetector:
 
         manifests: list[str] = [*cargo_paths, *files.by_name("Cargo.lock")]
         dependencies: dict[str, Any] = {}
+        is_workspace = False
+        members: list[str] = []
         for path in cargo_paths:
             data = _cargo(files, path)
             for key in ("dependencies", "dev-dependencies", "build-dependencies"):
                 block = data.get(key)
                 if isinstance(block, dict):
                     dependencies.update(block)
-            workspace_deps = data.get("workspace", {})
-            if isinstance(workspace_deps, dict) and isinstance(
-                workspace_deps.get("dependencies"), dict
-            ):
-                dependencies.update(workspace_deps["dependencies"])
+            workspace = data.get("workspace")
+            if isinstance(workspace, dict):
+                is_workspace = True
+                if isinstance(workspace.get("dependencies"), dict):
+                    dependencies.update(workspace["dependencies"])
+                found, found_members = _workspace(data)
+                is_workspace = is_workspace or found
+                members.extend(found_members)
         frameworks = sorted({_FRAMEWORKS[name] for name in dependencies if name in _FRAMEWORKS})
 
+        scope = " --workspace" if is_workspace else ""
+        source = "Cargo.toml workspace" if is_workspace else "Cargo.toml found"
         test_commands = [
             DetectedCommand(
-                command="cargo test",
-                source="Cargo.toml found",
+                command=f"cargo test{scope}",
+                source=source,
                 confidence=CommandConfidence.HIGH,
             )
         ]
         build_commands = [
             DetectedCommand(
-                command="cargo build",
-                source="Cargo.toml found",
+                command=f"cargo build{scope}",
+                source=source,
                 confidence=CommandConfidence.HIGH,
             )
         ]
         lint_commands = [
             DetectedCommand(
-                command="cargo clippy -- -D warnings",
-                source="Cargo.toml found",
+                command=f"cargo clippy{scope} -- -D warnings",
+                source=source,
                 confidence=CommandConfidence.MEDIUM,
             )
         ]
 
         test_layout: list[str] = []
-        if any(path.startswith("tests/") for path in files.paths):
+        if any(path.startswith("tests/") or "/tests/" in path for path in files.paths):
             test_layout.append("tests/")
         if files.glob("**/benches/*.rs"):
             test_layout.append("benches/")
 
         environment_hints: dict[str, str] = {}
         for name in files.by_name("rust-toolchain", "rust-toolchain.toml"):
-            text = files.read(name)
-            if text and text.strip():
-                environment_hints["rust_version"] = text.strip().splitlines()[0].strip()
+            channel = _toolchain_channel(files, name)
+            if channel:
+                environment_hints["rust_version"] = channel
                 break
+        if members:
+            environment_hints["cargo_workspace"] = ", ".join(members)
 
         conventions: list[str] = []
         if files.by_name("rustfmt.toml", ".rustfmt.toml"):

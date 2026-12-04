@@ -47,6 +47,12 @@ Ruby/PHP manifest detector, and a generic Makefile detector. Add a detector to
 `DEFAULT_DETECTORS` (or pass a custom tuple to `RepoAnalyzer`) without touching
 the analyzer core.
 
+Detectors understand common workspace layouts: Cargo `[workspace]` switches to
+`cargo test/build/clippy --workspace`, Maven/Gradle wrapper scripts are
+preferred, and Node workspace manifests are reported through
+`environment_hints["workspaces"]`. Rust toolchain channels are read from both
+`rust-toolchain` and `rust-toolchain.toml`.
+
 Spec-provided `validation.commands` always win: detected commands remain in
 `test_command_specs`, the spec commands appear in `spec_commands`, and
 `test_commands` / `effective_test_commands` contain the override.
@@ -141,9 +147,9 @@ await manager.record_task_outcome(project_id, task.id, note)
 pytest tests/unit/test_context_*.py -q
 ```
 
-Fixtures under `tests/fixtures/repos/` (python-pytest, node-jest, go, mixed,
-empty, no-tests, monorepo) are copied into temp dirs and built into real git +
-bare repositories. Tests cover detector findings, no-code-execution canaries,
+Fixtures under `tests/fixtures/repos/` (python-pytest, node-jest, go,
+rust-workspace, mixed, empty, no-tests, monorepo) are copied into temp dirs and
+built into real git + bare repositories. Tests cover detector findings, no-code-execution canaries,
 the staleness matrix, bundle budget/priorities/secrets, outcome history, and
 byte-identical profile JSON for the same revision.
 

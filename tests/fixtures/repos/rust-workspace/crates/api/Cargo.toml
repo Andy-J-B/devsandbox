@@ -1,0 +1,11 @@
+[package]
+name = "fixture-api"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+rstest = "0.23"
