@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from devsandbox.db.models import (
     AttemptModel,
+    ContextArtifactModel,
     CostEntryModel,
     EventModel,
     IntegrationModel,
@@ -266,6 +267,7 @@ async def seed_report_scenario(
     events: list[EventModel] = []
     dependencies: list[TaskDependencyModel] = []
     costs: list[Any] = []
+    artifacts: list[ContextArtifactModel] = []
 
     if scenario == "all_success":
         project = _project(scenario, status="completed", mode="autonomous")
@@ -345,6 +347,21 @@ async def seed_report_scenario(
             )
         ]
         costs = _costs(scenario, infra=0.25, inference=0.10, tokens=1000, requests=10)
+        artifacts = [
+            ContextArtifactModel(
+                id=f"art-{scenario}-profile",
+                project_id=project_id,
+                kind="repo_profile",
+                revision="abc123",
+                content_json={"languages": ["python"], "frameworks": ["pytest"]},
+                content_hash="hash-profile",
+                generated_by="analyzer",
+                depends_on_paths_json=["pyproject.toml"],
+                created_at=_at(1),
+                updated_at=_at(1),
+                stale=False,
+            )
+        ]
 
     elif scenario == "mixed_failures":
         project = _project(scenario, status="failed")
@@ -638,6 +655,7 @@ async def seed_report_scenario(
         session.add_all(events)
         session.add_all(dependencies)
         session.add_all(costs)
+        session.add_all(artifacts)
         await session.commit()
     return project_id
 

@@ -22,6 +22,7 @@ from ..common.types import ProjectStatus, RepoSource, TaskStatus
 from ..config.settings import DevSandboxSettings, get_settings
 from ..db.models import AttemptModel, EventModel, IntegrationModel, ProjectModel, TaskModel
 from ..db.repositories import (
+    ArtifactRepo,
     AttemptRepo,
     CostRepo,
     IntegrationRepo,
@@ -31,8 +32,10 @@ from ..db.repositories import (
 )
 from ..gitmgr.interfaces import GitManager
 from ..orchestrator.support import repo_handle_for_project
+from .artifacts import artifact_record
 from .models import (
     ProjectReport,
+    ReportArtifact,
     ReportAttempt,
     ReportCheckResult,
     ReportCommit,
@@ -513,6 +516,7 @@ async def _load_state(
     dict[str, list[AttemptModel]],
     list[IntegrationModel],
     list[EventModel],
+    list[ReportArtifact],
 ]:
     project = await ProjectRepo(session).get(project_id)
     if project is None:
@@ -525,13 +529,16 @@ async def _load_state(
     for task in tasks:
         attempts[task.id] = await AttemptRepo(session).list_for_task(task.id)
     integrations = await IntegrationRepo(session).list_for_project(project_id)
+    artifacts = [
+        artifact_record(row) for row in await ArtifactRepo(session).list_for_project(project_id)
+    ]
     result = await session.execute(
         select(EventModel)
         .where(EventModel.project_id == project_id)
         .order_by(EventModel.at, EventModel.id)
     )
     events = list(result.scalars().all())
-    return project, tasks, attempts, integrations, events
+    return project, tasks, attempts, integrations, events, artifacts
 
 
 async def _load_dependencies(session: AsyncSession, tasks: list[TaskModel]) -> dict[str, list[str]]:
@@ -550,7 +557,7 @@ async def build_report(
     """Build a deterministic, redacted report from persisted project state."""
     settings = settings or get_settings()
     async with session_factory() as session:
-        project, tasks, attempts_by_task, integrations, events = await _load_state(
+        project, tasks, attempts_by_task, integrations, events, artifacts = await _load_state(
             session, project_id
         )
         dependencies = await _load_dependencies(session, tasks)
@@ -621,6 +628,7 @@ async def build_report(
         counts=counts,
         tasks=task_reports,
         integrations=[_integration_report(row) for row in integrations],
+        artifacts=artifacts,
         test_results=test_results,
         costs=ReportCosts(
             infra_usd=round(infra, 4),

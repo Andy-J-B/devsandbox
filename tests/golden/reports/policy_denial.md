@@ -53,6 +53,10 @@ _Diff unavailable._
 
 _No integrations._
 
+## Context artifacts
+
+_No context artifacts._
+
 ## Test results
 
 | Check | Passed | Failed | Timeout | Error | Skipped | Total |

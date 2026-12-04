@@ -74,6 +74,17 @@ async def test_report_matches_golden_files(db_engine, tmp_path, scenario) -> Non
     assert markdown == markdown_path.read_text(encoding="utf-8")
 
 
+async def test_context_artifacts_are_linked(db_engine, tmp_path) -> None:
+    report = await _build(db_engine, tmp_path, "all_success")
+
+    assert len(report.artifacts) == 1
+    artifact = report.artifacts[0]
+    assert artifact.kind == "repo_profile"
+    assert artifact.generated_by == "analyzer"
+    assert artifact.depends_on_paths == ["pyproject.toml"]
+    assert artifact.link == f"/v1/projects/{report.header.project_id}/artifacts/{artifact.id}"
+
+
 async def test_staging_instructions_point_at_project_mirror(db_engine, tmp_path) -> None:
     report = await _build(db_engine, tmp_path, "all_success")
     instructions = "\n".join(report.staging_instructions)

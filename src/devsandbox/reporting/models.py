@@ -187,6 +187,28 @@ class ReportIntegration(BaseModel):
     at: datetime | None = None
 
 
+class ReportArtifact(BaseModel):
+    """A versioned context artifact linked from the report."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    kind: str
+    revision: str
+    generated_by: str | None = None
+    content_hash: str | None = None
+    stale: bool = False
+    depends_on_paths: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+    link: str = ""
+
+
+class ReportArtifactDetail(ReportArtifact):
+    """An artifact plus its redacted JSON content."""
+
+    content: dict[str, Any] = Field(default_factory=dict)
+
+
 class ReportTestAggregate(BaseModel):
     """Aggregated validation-check outcome across attempts."""
 
@@ -247,6 +269,7 @@ class ProjectReport(BaseModel):
     counts: ReportCounts
     tasks: list[ReportTask] = Field(default_factory=list)
     integrations: list[ReportIntegration] = Field(default_factory=list)
+    artifacts: list[ReportArtifact] = Field(default_factory=list)
     test_results: list[ReportTestAggregate] = Field(default_factory=list)
     costs: ReportCosts = Field(default_factory=ReportCosts)
     resource_events: list[ReportResourceEvent] = Field(default_factory=list)
@@ -257,6 +280,8 @@ class ProjectReport(BaseModel):
 
 __all__ = [
     "ProjectReport",
+    "ReportArtifact",
+    "ReportArtifactDetail",
     "ReportAttempt",
     "ReportCheckResult",
     "ReportCommit",

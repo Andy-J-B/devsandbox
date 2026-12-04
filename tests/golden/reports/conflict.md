@@ -56,6 +56,10 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | task-conflict-merge | att-conflict-merge-1 | conflict | s1 | — | src/app.py | merge conflict; staging unchanged |
 
+## Context artifacts
+
+_No context artifacts._
+
 ## Test results
 
 | Check | Passed | Failed | Timeout | Error | Skipped | Total |

@@ -404,6 +404,13 @@ async def test_supervised_flow_end_to_end(api) -> None:
     assert report_html.status_code == 200
     assert "<html" in report_html.text.lower()
 
+    artifacts = await client.get(f"/v1/projects/{project_id}/artifacts", headers=HEADERS)
+    assert artifacts.status_code == 200
+    assert artifacts.json() == []
+    missing = await client.get(f"/v1/projects/{project_id}/artifacts/missing", headers=HEADERS)
+    assert missing.status_code == 404
+    assert _error_code(missing) == "artifact_not_found"
+
 
 async def test_plan_edit_revalidates(api) -> None:
     client, _ = api

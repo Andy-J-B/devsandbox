@@ -19,7 +19,7 @@ from ..common.logging import get_logger
 from .container import AppContainer
 from .errors import error_response, register_error_handlers
 from .metrics import CONTENT_TYPE, HttpMetrics
-from .routes import events, plans, projects, reports, system, tasks
+from .routes import artifacts, events, plans, projects, reports, system, tasks
 from .tokens import TokenStore, tokens_from_settings
 
 _log = get_logger("devsandbox.api")
@@ -170,6 +170,7 @@ def create_app(
     app.include_router(tasks.router, prefix="/v1")
     app.include_router(events.router, prefix="/v1")
     app.include_router(reports.router, prefix="/v1")
+    app.include_router(artifacts.router, prefix="/v1")
     app.include_router(system.router, prefix="/v1")
 
     def _openapi() -> dict[str, Any]:

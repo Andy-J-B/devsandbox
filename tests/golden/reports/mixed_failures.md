@@ -106,6 +106,10 @@ _Diff unavailable._
 | --- | --- | --- | --- | --- | --- | --- |
 | task-mixed_failures-build | att-mixed_failures-build-1 | integrated | — | s1 | — | — |
 
+## Context artifacts
+
+_No context artifacts._
+
 ## Test results
 
 | Check | Passed | Failed | Timeout | Error | Skipped | Total |
