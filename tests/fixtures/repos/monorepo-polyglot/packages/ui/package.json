@@ -1,0 +1,11 @@
+{
+  "name": "@fixture/ui",
+  "private": true,
+  "scripts": {
+    "test": "vitest run",
+    "build": "vite build",
+    "lint": "eslint ."
+  },
+  "dependencies": {"react": "^18.0.0"},
+  "devDependencies": {"vitest": "^2.0.0", "vite": "^5.0.0", "eslint": "^8.0.0"}
+}

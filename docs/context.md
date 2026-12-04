@@ -47,11 +47,20 @@ Ruby/PHP manifest detector, and a generic Makefile detector. Add a detector to
 `DEFAULT_DETECTORS` (or pass a custom tuple to `RepoAnalyzer`) without touching
 the analyzer core.
 
-Detectors understand common workspace layouts: Cargo `[workspace]` switches to
-`cargo test/build/clippy --workspace`, Maven/Gradle wrapper scripts are
-preferred, and Node workspace manifests are reported through
-`environment_hints["workspaces"]`. Rust toolchain channels are read from both
-`rust-toolchain` and `rust-toolchain.toml`.
+Detectors understand common workspace layouts:
+
+- Node workspace globs (`package.json` `workspaces`, `pnpm-workspace.yaml`,
+  `lerna.json`) produce recursive commands (`pnpm -r test`, `npm test
+  --workspaces`, `yarn workspaces run test`) and are reported through
+  `environment_hints["workspaces"]`.
+- Go `go.work` files are recorded as `go_workspace`; nested modules run as
+  `cd <module> && go test ./...` rather than an invalid root-level command.
+- Cargo `[workspace]` switches to `cargo test/build/clippy --workspace`; nested
+  crates are scoped with `cd <crate> && ...`.
+- Maven/Gradle wrapper scripts are preferred, nested modules are scoped, and
+  `maven_modules` / `gradle_modules` report multi-module layouts.
+- Rust toolchain channels are read from both `rust-toolchain` and
+  `rust-toolchain.toml`.
 
 Spec-provided `validation.commands` always win: detected commands remain in
 `test_command_specs`, the spec commands appear in `spec_commands`, and
@@ -148,8 +157,10 @@ pytest tests/unit/test_context_*.py -q
 ```
 
 Fixtures under `tests/fixtures/repos/` (python-pytest, node-jest, go,
-rust-workspace, java-maven, java-gradle, mixed, empty, no-tests, monorepo) are
-copied into temp dirs and built into real git + bare repositories. Tests cover detector findings, no-code-execution canaries,
+rust-workspace, java-maven, java-gradle, mixed, empty, no-tests, monorepo,
+monorepo-polyglot) are copied into temp dirs and built into real git + bare
+repositories. The polyglot fixture covers Node workspaces plus nested Go, Rust,
+and Maven modules in one repository. Tests cover detector findings, no-code-execution canaries,
 the staleness matrix, bundle budget/priorities/secrets, outcome history, and
 byte-identical profile JSON for the same revision.
 

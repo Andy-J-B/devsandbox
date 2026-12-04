@@ -72,6 +72,21 @@ def _gradle_modules(files: RepoFiles) -> list[str]:
     return sorted(modules)
 
 
+def _directory(path: str) -> str:
+    return path.rsplit("/", 1)[0] if "/" in path else ""
+
+
+def _in_dir(directory: str, command: str) -> str:
+    if not directory:
+        return command
+    return f"cd {directory} && {command}"
+
+
+def _wrapper(files: RepoFiles, directory: str, name: str, fallback: str) -> str:
+    path = f"{directory}/{name}" if directory else name
+    return f"./{name}" if files.exists(path) else fallback
+
+
 def _maven_modules(files: RepoFiles, poms: Sequence[str]) -> list[str]:
     modules: set[str] = set()
     for path in poms:
@@ -111,7 +126,6 @@ class JavaDetector:
         if poms:
             manifests.extend(poms)
             package_managers.append("maven")
-            mvn = "./mvnw" if files.find("mvnw") else "mvn"
             full_text = "\n".join(files.read(path) or "" for path in poms)
             artifact_ids: list[str] = []
             for path in poms:
@@ -128,28 +142,33 @@ class JavaDetector:
             joined = " ".join(artifact_ids)
             for artifact in _junit_artifacts(joined):
                 frameworks.add(_FRAMEWORKS[artifact])
-            test_commands.append(
-                DetectedCommand(
-                    command=f"{mvn} test",
-                    source=f"{poms[0]} found",
-                    confidence=CommandConfidence.HIGH,
-                )
-            )
-            build_commands.append(
-                DetectedCommand(
-                    command=f"{mvn} package",
-                    source=f"{poms[0]} found",
-                    confidence=CommandConfidence.HIGH,
-                )
-            )
-            if "checkstyle" in full_text or "spotless" in full_text:
-                lint_commands.append(
+            pom_units = ["pom.xml"] if "pom.xml" in poms else list(poms)
+            has_lint = "checkstyle" in full_text or "spotless" in full_text
+            for path in pom_units:
+                directory = _directory(path)
+                mvn = _wrapper(files, directory, "mvnw", "mvn")
+                test_commands.append(
                     DetectedCommand(
-                        command=f"{mvn} verify",
-                        source="pom.xml lint plugin found",
-                        confidence=CommandConfidence.MEDIUM,
+                        command=_in_dir(directory, f"{mvn} test"),
+                        source=f"{path} found",
+                        confidence=CommandConfidence.HIGH,
                     )
                 )
+                build_commands.append(
+                    DetectedCommand(
+                        command=_in_dir(directory, f"{mvn} package"),
+                        source=f"{path} found",
+                        confidence=CommandConfidence.HIGH,
+                    )
+                )
+                if has_lint:
+                    lint_commands.append(
+                        DetectedCommand(
+                            command=_in_dir(directory, f"{mvn} verify"),
+                            source="pom.xml lint plugin found",
+                            confidence=CommandConfidence.MEDIUM,
+                        )
+                    )
             version = _maven_java_version(files, poms)
             if version:
                 environment_hints["java_version"] = version
@@ -159,36 +178,43 @@ class JavaDetector:
             key_files.extend(poms)
 
         if gradles:
-            manifest = gradles[0]
-            manifests.append(manifest)
+            manifests.extend(gradles)
             package_managers.append("gradle")
             text = "\n".join(files.read(path) or "" for path in gradles)
             for marker, framework in _GRADLE_FRAMEWORKS:
                 if marker in text:
                     frameworks.add(framework)
-            command = "./gradlew" if files.find("gradlew") else "gradle"
-            test_commands.append(
-                DetectedCommand(
-                    command=f"{command} test",
-                    source=f"{manifest} found",
-                    confidence=CommandConfidence.HIGH,
-                )
+            has_lint = any(marker in text for marker in ("checkstyle", "spotless", "ktlint"))
+            gradle_units = (
+                [next(path for path in gradles if "/" not in path)]
+                if any("/" not in path for path in gradles)
+                else list(gradles)
             )
-            build_commands.append(
-                DetectedCommand(
-                    command=f"{command} build",
-                    source=f"{manifest} found",
-                    confidence=CommandConfidence.HIGH,
-                )
-            )
-            if any(marker in text for marker in ("checkstyle", "spotless", "ktlint")):
-                lint_commands.append(
+            for path in gradle_units:
+                directory = _directory(path)
+                command = _wrapper(files, directory, "gradlew", "gradle")
+                test_commands.append(
                     DetectedCommand(
-                        command=f"{command} check",
-                        source=f"{manifest} lint plugin found",
-                        confidence=CommandConfidence.MEDIUM,
+                        command=_in_dir(directory, f"{command} test"),
+                        source=f"{path} found",
+                        confidence=CommandConfidence.HIGH,
                     )
                 )
+                build_commands.append(
+                    DetectedCommand(
+                        command=_in_dir(directory, f"{command} build"),
+                        source=f"{path} found",
+                        confidence=CommandConfidence.HIGH,
+                    )
+                )
+                if has_lint:
+                    lint_commands.append(
+                        DetectedCommand(
+                            command=_in_dir(directory, f"{command} check"),
+                            source=f"{path} lint plugin found",
+                            confidence=CommandConfidence.MEDIUM,
+                        )
+                    )
             version = _gradle_java_version(text)
             if version:
                 environment_hints.setdefault("java_version", version)

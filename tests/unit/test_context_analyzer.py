@@ -10,7 +10,9 @@ from tests.context_helpers import build_fixture_repo
 from devsandbox.common.types import CheckSpec, CommandConfidence
 from devsandbox.context.analyzer import RepoAnalyzer, analyze_repo
 from devsandbox.context.detectors import DEFAULT_DETECTORS, Detection, Detector, RepoFiles
+from devsandbox.context.detectors.go import GoDetector
 from devsandbox.context.detectors.java import JavaDetector
+from devsandbox.context.detectors.node import NodeDetector
 from devsandbox.context.detectors.python import PythonDetector
 from devsandbox.context.detectors.rust import RustDetector
 
@@ -124,6 +126,64 @@ def test_rust_detector_handles_single_crate_and_workspace_members() -> None:
     detection = RustDetector().detect(workspace)
     assert detection.test_commands[0].command == "cargo test --workspace"
     assert detection.environment_hints["cargo_workspace"] == "crates/api"
+
+    nested = RepoFiles(
+        paths=("crates/engine/Cargo.toml", "crates/engine/src/lib.rs"),
+        contents={"crates/engine/Cargo.toml": "[package]\nname='engine'\n"},
+    )
+    detection = RustDetector().detect(nested)
+    assert detection.test_commands[0].command == "cd crates/engine && cargo test"
+    assert detection.build_commands[0].command == "cd crates/engine && cargo build"
+
+
+def test_node_detector_supports_workspaces_and_nested_packages() -> None:
+    files = RepoFiles(
+        paths=(
+            "package.json",
+            "pnpm-workspace.yaml",
+            "packages/a/package.json",
+            "packages/b/package.json",
+        ),
+        contents={
+            "package.json": json.dumps({"private": True, "workspaces": ["packages/*"]}),
+            "pnpm-workspace.yaml": 'packages:\n  - "packages/*"\n',
+            "packages/a/package.json": json.dumps({"scripts": {"test": "vitest"}}),
+            "packages/b/package.json": json.dumps({"scripts": {"build": "vite build"}}),
+        },
+    )
+    detection = NodeDetector().detect(files)
+    assert detection.package_managers == ["pnpm"]
+    assert detection.test_commands[0].command == "pnpm -r test"
+    assert detection.build_commands[0].command == "pnpm -r run build"
+    assert detection.environment_hints["workspaces"] == "packages/*"
+    assert "workspaces" in detection.conventions
+
+    nested = RepoFiles(
+        paths=("apps/web/package.json",),
+        contents={"apps/web/package.json": json.dumps({"scripts": {"test": "jest"}})},
+    )
+    detection = NodeDetector().detect(nested)
+    assert detection.test_commands[0].command == "npm --prefix apps/web test"
+
+
+def test_go_detector_scopes_nested_modules_and_reads_go_work() -> None:
+    files = RepoFiles(
+        paths=(
+            "go.work",
+            "services/api/go.mod",
+            "services/api/main.go",
+        ),
+        contents={
+            "go.work": "go 1.22\n\nuse ./services/api\n",
+            "services/api/go.mod": (
+                "module example.com/api\n\ngo 1.22\n\nrequire github.com/labstack/echo/v4 v4.12.0\n"
+            ),
+        },
+    )
+    detection = GoDetector().detect(files)
+    assert detection.test_commands[0].command == "cd services/api && go test ./..."
+    assert detection.environment_hints["go_workspace"] == "services/api"
+    assert detection.frameworks == ["Echo"]
 
 
 async def test_java_maven_profile(tmp_path) -> None:
@@ -241,9 +301,30 @@ async def test_monorepo_profile(tmp_path) -> None:
     assert {"Python", "TypeScript"} <= set(profile.languages)
     assert {"pnpm", "pip", "make"} <= set(profile.package_managers)
     assert "React" in profile.frameworks
-    assert {"pnpm test", "pytest", "make test"} <= set(profile.test_commands)
+    assert {"pnpm --dir apps/web test", "pytest", "make test"} <= set(profile.test_commands)
     assert "apps/web/package.json" in profile.manifests
     assert "services/api/pyproject.toml" in profile.manifests
+    assert any("multiple ecosystems" in warning for warning in profile.warnings)
+
+
+async def test_polyglot_monorepo_profile(tmp_path) -> None:
+    fixture = build_fixture_repo(tmp_path, "monorepo-polyglot")
+    profile = await analyze_repo(fixture.handle, fixture.revision)
+
+    assert {"Go", "Java", "Rust", "TypeScript"} <= set(profile.languages)
+    assert {"cargo", "go", "make", "maven", "pnpm"} <= set(profile.package_managers)
+    assert {"Gin", "JUnit", "React", "Serde", "Vitest"} <= set(profile.frameworks)
+    assert {
+        "cd crates/engine && cargo test",
+        "cd services/api && go test ./...",
+        "cd services/billing && mvn test",
+        "make test",
+        "pnpm -r test",
+    } <= set(profile.test_commands)
+    assert "pnpm -r run build" in profile.build_commands
+    assert "cd services/api && go vet ./..." in profile.lint_commands
+    assert profile.environment_hints["workspaces"] == "packages/*"
+    assert profile.environment_hints["java_version"] == "21"
     assert any("multiple ecosystems" in warning for warning in profile.warnings)
 
 

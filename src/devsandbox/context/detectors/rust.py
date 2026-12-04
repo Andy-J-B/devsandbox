@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import tomllib
 from typing import Any
 
@@ -81,47 +82,70 @@ class RustDetector:
 
         manifests: list[str] = [*cargo_paths, *files.by_name("Cargo.lock")]
         dependencies: dict[str, Any] = {}
-        is_workspace = False
         members: list[str] = []
+        parsed: list[tuple[str, dict[str, Any]]] = []
+        workspace_roots: list[tuple[str, str]] = []
         for path in cargo_paths:
             data = _cargo(files, path)
+            parsed.append((path, data))
             for key in ("dependencies", "dev-dependencies", "build-dependencies"):
                 block = data.get(key)
                 if isinstance(block, dict):
                     dependencies.update(block)
             workspace = data.get("workspace")
             if isinstance(workspace, dict):
-                is_workspace = True
                 if isinstance(workspace.get("dependencies"), dict):
                     dependencies.update(workspace["dependencies"])
-                found, found_members = _workspace(data)
-                is_workspace = is_workspace or found
+                _found, found_members = _workspace(data)
                 members.extend(found_members)
+                directory = path.rsplit("/", 1)[0] if "/" in path else ""
+                workspace_roots.append((directory, path))
         frameworks = sorted({_FRAMEWORKS[name] for name in dependencies if name in _FRAMEWORKS})
 
-        scope = " --workspace" if is_workspace else ""
-        source = "Cargo.toml workspace" if is_workspace else "Cargo.toml found"
-        test_commands = [
-            DetectedCommand(
-                command=f"cargo test{scope}",
-                source=source,
-                confidence=CommandConfidence.HIGH,
-            )
+        units: list[tuple[str, bool, str]] = [
+            (directory, True, path) for directory, path in workspace_roots
         ]
-        build_commands = [
-            DetectedCommand(
-                command=f"cargo build{scope}",
-                source=source,
-                confidence=CommandConfidence.HIGH,
+        if "Cargo.toml" in cargo_paths and not any(
+            path == "Cargo.toml" for _, path in workspace_roots
+        ):
+            units.append(("", False, "Cargo.toml"))
+        if not units:
+            units = [(path.rsplit("/", 1)[0], False, path) for path, _data in parsed if "/" in path]
+        if not units:
+            units = [("", False, "Cargo.toml")]
+
+        def _in_dir(directory: str, command: str) -> str:
+            if not directory:
+                return command
+            return f"cd {shlex.quote(directory)} && {command}"
+
+        test_commands: list[DetectedCommand] = []
+        build_commands: list[DetectedCommand] = []
+        lint_commands: list[DetectedCommand] = []
+        for directory, is_workspace, manifest in dict.fromkeys(units):
+            scope = " --workspace" if is_workspace else ""
+            source = f"{manifest} workspace" if is_workspace else f"{manifest} found"
+            test_commands.append(
+                DetectedCommand(
+                    command=_in_dir(directory, f"cargo test{scope}"),
+                    source=source,
+                    confidence=CommandConfidence.HIGH,
+                )
             )
-        ]
-        lint_commands = [
-            DetectedCommand(
-                command=f"cargo clippy{scope} -- -D warnings",
-                source=source,
-                confidence=CommandConfidence.MEDIUM,
+            build_commands.append(
+                DetectedCommand(
+                    command=_in_dir(directory, f"cargo build{scope}"),
+                    source=source,
+                    confidence=CommandConfidence.HIGH,
+                )
             )
-        ]
+            lint_commands.append(
+                DetectedCommand(
+                    command=_in_dir(directory, f"cargo clippy{scope} -- -D warnings"),
+                    source=source,
+                    confidence=CommandConfidence.MEDIUM,
+                )
+            )
 
         test_layout: list[str] = []
         if any(path.startswith("tests/") or "/tests/" in path for path in files.paths):
