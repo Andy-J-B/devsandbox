@@ -1,5 +1,53 @@
 {
   "artifacts": [],
+  "cost_dashboard": {
+    "by_day": [
+      {
+        "entries": 2,
+        "inference_usd": 0.05,
+        "infra_usd": 0.1,
+        "label": "2026-01-01",
+        "requests": 5,
+        "share_percent": 100.0,
+        "tokens": 500,
+        "total_usd": 0.15
+      }
+    ],
+    "by_kind": [
+      {
+        "entries": 1,
+        "inference_usd": 0.05,
+        "infra_usd": 0.0,
+        "label": "inference",
+        "requests": 5,
+        "share_percent": 33.33,
+        "tokens": 500,
+        "total_usd": 0.05
+      },
+      {
+        "entries": 1,
+        "inference_usd": 0.0,
+        "infra_usd": 0.1,
+        "label": "infra",
+        "requests": 0,
+        "share_percent": 66.67,
+        "tokens": 0,
+        "total_usd": 0.1
+      }
+    ],
+    "by_task": [
+      {
+        "entries": 2,
+        "inference_usd": 0.05,
+        "infra_usd": 0.1,
+        "label": "unassigned",
+        "requests": 5,
+        "share_percent": 100.0,
+        "tokens": 500,
+        "total_usd": 0.15
+      }
+    ]
+  },
   "costs": {
     "budget_requests_remaining": 95,
     "budget_tokens_remaining": 4500,

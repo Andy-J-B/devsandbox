@@ -14,6 +14,64 @@
       "stale": false
     }
   ],
+  "cost_dashboard": {
+    "by_day": [
+      {
+        "entries": 2,
+        "inference_usd": 0.1,
+        "infra_usd": 0.25,
+        "label": "2026-01-01",
+        "requests": 10,
+        "share_percent": 100.0,
+        "tokens": 1000,
+        "total_usd": 0.35
+      }
+    ],
+    "by_kind": [
+      {
+        "entries": 1,
+        "inference_usd": 0.1,
+        "infra_usd": 0.0,
+        "label": "inference",
+        "requests": 10,
+        "share_percent": 28.57,
+        "tokens": 1000,
+        "total_usd": 0.1
+      },
+      {
+        "entries": 1,
+        "inference_usd": 0.0,
+        "infra_usd": 0.25,
+        "label": "infra",
+        "requests": 0,
+        "share_percent": 71.43,
+        "tokens": 0,
+        "total_usd": 0.25
+      }
+    ],
+    "by_task": [
+      {
+        "entries": 1,
+        "inference_usd": 0.0,
+        "infra_usd": 0.25,
+        "label": "unassigned",
+        "requests": 0,
+        "share_percent": 71.43,
+        "tokens": 0,
+        "total_usd": 0.25
+      },
+      {
+        "entries": 1,
+        "inference_usd": 0.1,
+        "infra_usd": 0.0,
+        "label": "build",
+        "requests": 10,
+        "share_percent": 28.57,
+        "tokens": 1000,
+        "total_usd": 0.1
+      }
+    ]
+  },
   "costs": {
     "budget_requests_remaining": 90,
     "budget_tokens_remaining": 4000,

@@ -34,6 +34,7 @@ The API and CLI render it via:
 | Context artifacts | id, kind, revision, generated-by, content hash, stale flag, dependency paths, created-at, and a stable API link |
 | Test results | checks aggregated across attempts: passed/failed/timeout/error/skipped/total |
 | Costs | infra USD, inference USD, total, token/request totals, remaining token/request budget (shown separately, 00 §8.10) |
+| Cost dashboard | ledger breakdowns by kind, task (task key or `unassigned`), and calendar day, with per-bucket infra/inference/total USD, share, tokens, requests, and entry count |
 | Resource/limit events | pressure deferrals, circuit breakers, policy denials, timeouts, OOMs |
 | Outstanding work | unresolved failures, blocked tasks with reasons, suggested next actions, warnings (baseline failures, tampering signals, policy denials) |
 | Staging instructions | read-only commands to review the diff, list commits, and merge manually; DevSandbox never merges to `main` |
@@ -58,6 +59,16 @@ The builder lists versioned `context_artifacts` newest first. Each
 returns the same metadata plus `content`, passed through the shared redaction
 filter. Markdown renders the list as a table of links. Artifact rows are
 read-only: reports never create, update, or mark artifacts stale.
+
+## Cost dashboard
+
+`ReportCostDashboard` is derived from the `cost_entries` ledger, not from
+aggregate totals, so reviewers can see where spend went. Buckets are grouped
+by ledger kind, task id (mapped to the task key, or `unassigned`), and
+`created_at` calendar day. Each bucket carries `infra_usd`, `inference_usd`,
+`total_usd`, `share_percent` of project spend, `tokens`/`requests` from
+`units_json`, and an entry count. Ordering is deterministic: kind ascending,
+task by total descending then label, day ascending.
 
 ## HTML and PDF
 

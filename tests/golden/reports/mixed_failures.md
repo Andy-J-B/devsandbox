@@ -122,6 +122,25 @@ _No context artifacts._
 | --- | --- | --- | --- | --- | --- | --- |
 | 0.3000 | 0.1200 | 0.4200 | 2000 | 20 | 3000 | 80 |
 
+### By kind
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| inference | 0.0000 | 0.1200 | 0.1200 | 28.57 | 2000 | 20 | 1 |
+| infra | 0.3000 | 0.0000 | 0.3000 | 71.43 | 0 | 0 | 1 |
+
+### By task
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| unassigned | 0.3000 | 0.1200 | 0.4200 | 100.00 | 2000 | 20 | 2 |
+
+### By day
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-01-01 | 0.3000 | 0.1200 | 0.4200 | 100.00 | 2000 | 20 | 2 |
+
 ## Resource / limit events
 
 | Type | Task | Attempt | At | Detail |

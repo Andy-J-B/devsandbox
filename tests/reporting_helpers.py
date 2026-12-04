@@ -221,7 +221,13 @@ def _event(
 
 
 def _costs(
-    scenario: str, *, infra: float, inference: float, tokens: int, requests: int
+    scenario: str,
+    *,
+    infra: float,
+    inference: float,
+    tokens: int,
+    requests: int,
+    task_id: str | None = None,
 ) -> list[Any]:
     rows: list[Any] = [
         CostEntryModel(
@@ -235,8 +241,10 @@ def _costs(
         CostEntryModel(
             id=f"cost-{scenario}-inference",
             project_id=f"proj-{scenario}",
+            task_id=task_id,
             kind="inference",
             amount_usd=inference,
+            units_json={"total_tokens": tokens, "requests": requests},
             created_at=_at(1),
             updated_at=_at(1),
         ),
@@ -346,7 +354,14 @@ async def seed_report_scenario(
                 payload={"status": "passed", "summary": "baseline passed"},
             )
         ]
-        costs = _costs(scenario, infra=0.25, inference=0.10, tokens=1000, requests=10)
+        costs = _costs(
+            scenario,
+            infra=0.25,
+            inference=0.10,
+            tokens=1000,
+            requests=10,
+            task_id=f"task-{scenario}-build",
+        )
         artifacts = [
             ContextArtifactModel(
                 id=f"art-{scenario}-profile",

@@ -28,6 +28,15 @@ class CostRepo:
         await self.session.flush()
         return counter
 
+    async def entries_for_project(self, project_id: str) -> list[CostEntryModel]:
+        """Return the project's cost ledger in deterministic order."""
+        result = await self.session.execute(
+            select(CostEntryModel)
+            .where(CostEntryModel.project_id == project_id)
+            .order_by(CostEntryModel.created_at, CostEntryModel.id)
+        )
+        return list(result.scalars().all())
+
     async def total_cost(self, project_id: str, kind: str | None = None) -> float:
         """Return total cost for a project, optionally by ledger kind."""
         stmt = select(func.coalesce(func.sum(CostEntryModel.amount_usd), 0)).where(

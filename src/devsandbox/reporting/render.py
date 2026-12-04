@@ -6,7 +6,7 @@ import html
 import json
 from collections.abc import Sequence
 
-from .models import ProjectReport, ReportAttempt, ReportDiff, ReportTask
+from .models import ProjectReport, ReportAttempt, ReportCostBucket, ReportDiff, ReportTask
 
 
 def _fmt(value: object | None, *, empty: str = "—") -> str:
@@ -131,6 +131,36 @@ def _task_markdown(task: ReportTask) -> str:
     if checks:
         lines.extend(["", "**Validation checks**", checks])
     return "\n".join(lines)
+
+
+def _cost_buckets_markdown(buckets: list[ReportCostBucket]) -> str:
+    if not buckets:
+        return "_No cost entries._"
+    return _table(
+        [
+            "Label",
+            "Infra USD",
+            "Inference USD",
+            "Total USD",
+            "Share %",
+            "Tokens",
+            "Requests",
+            "Entries",
+        ],
+        [
+            [
+                bucket.label,
+                f"{bucket.infra_usd:.4f}",
+                f"{bucket.inference_usd:.4f}",
+                f"{bucket.total_usd:.4f}",
+                f"{bucket.share_percent:.2f}",
+                bucket.tokens,
+                bucket.requests,
+                bucket.entries,
+            ]
+            for bucket in buckets
+        ],
+    )
 
 
 def render_markdown(report: ProjectReport) -> str:
@@ -288,11 +318,17 @@ def render_markdown(report: ProjectReport) -> str:
                     ]
                 ],
             ),
-            "",
-            "## Resource / limit events",
-            "",
         ]
     )
+    dashboard = report.cost_dashboard
+    for title, buckets in (
+        ("By kind", dashboard.by_kind),
+        ("By task", dashboard.by_task),
+        ("By day", dashboard.by_day),
+    ):
+        lines.extend(["", f"### {title}", "", _cost_buckets_markdown(buckets)])
+
+    lines.extend(["", "## Resource / limit events", ""])
     if report.resource_events:
         lines.append(
             _table(
@@ -504,6 +540,36 @@ def _html_artifacts(report: ProjectReport) -> str:
     )
 
 
+def _html_cost_buckets(buckets: list[ReportCostBucket]) -> str:
+    if not buckets:
+        return "<p><em>No cost entries.</em></p>"
+    return _html_table(
+        [
+            "Label",
+            "Infra USD",
+            "Inference USD",
+            "Total USD",
+            "Share %",
+            "Tokens",
+            "Requests",
+            "Entries",
+        ],
+        [
+            [
+                bucket.label,
+                f"{bucket.infra_usd:.4f}",
+                f"{bucket.inference_usd:.4f}",
+                f"{bucket.total_usd:.4f}",
+                f"{bucket.share_percent:.2f}",
+                bucket.tokens,
+                bucket.requests,
+                bucket.entries,
+            ]
+            for bucket in buckets
+        ],
+    )
+
+
 def render_html(report: ProjectReport) -> str:
     """Render a deterministic, self-contained HTML report."""
     header = report.header
@@ -652,9 +718,17 @@ def render_html(report: ProjectReport) -> str:
                     ]
                 ],
             ),
-            "<h2>Resource / limit events</h2>",
         ]
     )
+    dashboard = report.cost_dashboard
+    for title, buckets in (
+        ("By kind", dashboard.by_kind),
+        ("By task", dashboard.by_task),
+        ("By day", dashboard.by_day),
+    ):
+        parts.append(f"<h3>{title}</h3>")
+        parts.append(_html_cost_buckets(buckets))
+    parts.append("<h2>Resource / limit events</h2>")
     if report.resource_events:
         parts.append(
             _html_table(

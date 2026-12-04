@@ -123,6 +123,24 @@ async def test_costs_are_split_and_budget_remaining(db_engine, tmp_path) -> None
     assert report.costs.budget_requests_remaining == 90
 
 
+async def test_cost_dashboard_breaks_down_the_ledger(db_engine, tmp_path) -> None:
+    report = await _build(db_engine, tmp_path, "all_success")
+
+    by_kind = {bucket.label: bucket for bucket in report.cost_dashboard.by_kind}
+    assert by_kind["infra"].total_usd == 0.25
+    assert by_kind["inference"].total_usd == 0.10
+    assert by_kind["inference"].tokens == 1000
+    assert by_kind["inference"].requests == 10
+    assert by_kind["inference"].share_percent == 28.57
+    assert sum(bucket.total_usd for bucket in report.cost_dashboard.by_kind) == 0.35
+
+    by_task = {bucket.label: bucket for bucket in report.cost_dashboard.by_task}
+    assert by_task["build"].inference_usd == 0.10
+    assert by_task["unassigned"].infra_usd == 0.25
+
+    assert [bucket.label for bucket in report.cost_dashboard.by_day] == ["2026-01-01"]
+
+
 async def test_report_redacts_secrets_and_is_read_only(db_engine, tmp_path) -> None:
     settings = _settings(tmp_path)
     maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)

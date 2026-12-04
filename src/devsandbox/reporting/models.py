@@ -237,6 +237,31 @@ class ReportCosts(BaseModel):
     budget_requests_remaining: int | None = None
 
 
+class ReportCostBucket(BaseModel):
+    """One row in a cost dashboard breakdown."""
+
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    infra_usd: float = 0.0
+    inference_usd: float = 0.0
+    total_usd: float = 0.0
+    share_percent: float = 0.0
+    tokens: int = 0
+    requests: int = 0
+    entries: int = 0
+
+
+class ReportCostDashboard(BaseModel):
+    """Cost ledger breakdowns by kind, task, and calendar day."""
+
+    model_config = ConfigDict(frozen=True)
+
+    by_kind: list[ReportCostBucket] = Field(default_factory=list)
+    by_task: list[ReportCostBucket] = Field(default_factory=list)
+    by_day: list[ReportCostBucket] = Field(default_factory=list)
+
+
 class ReportResourceEvent(BaseModel):
     """Pressure, circuit-breaker, policy, timeout, or OOM event."""
 
@@ -272,6 +297,7 @@ class ProjectReport(BaseModel):
     artifacts: list[ReportArtifact] = Field(default_factory=list)
     test_results: list[ReportTestAggregate] = Field(default_factory=list)
     costs: ReportCosts = Field(default_factory=ReportCosts)
+    cost_dashboard: ReportCostDashboard = Field(default_factory=ReportCostDashboard)
     resource_events: list[ReportResourceEvent] = Field(default_factory=list)
     outstanding: ReportOutstanding = Field(default_factory=ReportOutstanding)
     staging_instructions: list[str] = Field(default_factory=list)
@@ -285,6 +311,8 @@ __all__ = [
     "ReportAttempt",
     "ReportCheckResult",
     "ReportCommit",
+    "ReportCostBucket",
+    "ReportCostDashboard",
     "ReportCosts",
     "ReportCounts",
     "ReportDiff",

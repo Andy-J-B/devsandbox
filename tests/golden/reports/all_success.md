@@ -111,6 +111,26 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 0.2500 | 0.1000 | 0.3500 | 1000 | 10 | 4000 | 90 |
 
+### By kind
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| inference | 0.0000 | 0.1000 | 0.1000 | 28.57 | 1000 | 10 | 1 |
+| infra | 0.2500 | 0.0000 | 0.2500 | 71.43 | 0 | 0 | 1 |
+
+### By task
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| unassigned | 0.2500 | 0.0000 | 0.2500 | 71.43 | 0 | 0 | 1 |
+| build | 0.0000 | 0.1000 | 0.1000 | 28.57 | 1000 | 10 | 1 |
+
+### By day
+
+| Label | Infra USD | Inference USD | Total USD | Share % | Tokens | Requests | Entries |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-01-01 | 0.2500 | 0.1000 | 0.3500 | 100.00 | 1000 | 10 | 2 |
+
 ## Resource / limit events
 
 _No resource or limit events._

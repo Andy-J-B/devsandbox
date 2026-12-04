@@ -1493,6 +1493,9 @@
             "title": "Artifacts",
             "type": "array"
           },
+          "cost_dashboard": {
+            "$ref": "#/components/schemas/ReportCostDashboard"
+          },
           "costs": {
             "$ref": "#/components/schemas/ReportCosts"
           },
@@ -2193,6 +2196,83 @@
           "sha"
         ],
         "title": "ReportCommit",
+        "type": "object"
+      },
+      "ReportCostBucket": {
+        "description": "One row in a cost dashboard breakdown.",
+        "properties": {
+          "entries": {
+            "default": 0,
+            "title": "Entries",
+            "type": "integer"
+          },
+          "inference_usd": {
+            "default": 0.0,
+            "title": "Inference Usd",
+            "type": "number"
+          },
+          "infra_usd": {
+            "default": 0.0,
+            "title": "Infra Usd",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "share_percent": {
+            "default": 0.0,
+            "title": "Share Percent",
+            "type": "number"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "total_usd": {
+            "default": 0.0,
+            "title": "Total Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "ReportCostBucket",
+        "type": "object"
+      },
+      "ReportCostDashboard": {
+        "description": "Cost ledger breakdowns by kind, task, and calendar day.",
+        "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCostBucket"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
+          "by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCostBucket"
+            },
+            "title": "By Kind",
+            "type": "array"
+          },
+          "by_task": {
+            "items": {
+              "$ref": "#/components/schemas/ReportCostBucket"
+            },
+            "title": "By Task",
+            "type": "array"
+          }
+        },
+        "title": "ReportCostDashboard",
         "type": "object"
       },
       "ReportCosts": {

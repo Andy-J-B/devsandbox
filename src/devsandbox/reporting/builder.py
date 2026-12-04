@@ -8,6 +8,7 @@ one optional external read; it is skipped when no git manager is supplied.
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
@@ -20,7 +21,14 @@ from ..common.redaction import redact
 from ..common.time import utcnow
 from ..common.types import ProjectStatus, RepoSource, TaskStatus
 from ..config.settings import DevSandboxSettings, get_settings
-from ..db.models import AttemptModel, EventModel, IntegrationModel, ProjectModel, TaskModel
+from ..db.models import (
+    AttemptModel,
+    CostEntryModel,
+    EventModel,
+    IntegrationModel,
+    ProjectModel,
+    TaskModel,
+)
 from ..db.repositories import (
     ArtifactRepo,
     AttemptRepo,
@@ -39,6 +47,8 @@ from .models import (
     ReportAttempt,
     ReportCheckResult,
     ReportCommit,
+    ReportCostBucket,
+    ReportCostDashboard,
     ReportCosts,
     ReportCounts,
     ReportDiff,
@@ -389,6 +399,58 @@ def _test_aggregates(tasks: list[ReportTask]) -> list[ReportTestAggregate]:
     ]
 
 
+def _cost_bucket(
+    label: str,
+    entries: list[CostEntryModel],
+    total_usd: float,
+) -> ReportCostBucket:
+    infra = sum(float(entry.amount_usd or 0.0) for entry in entries if entry.kind == "infra")
+    inference = sum(
+        float(entry.amount_usd or 0.0) for entry in entries if entry.kind == "inference"
+    )
+    amount = sum(float(entry.amount_usd or 0.0) for entry in entries)
+    tokens = 0
+    requests = 0
+    for entry in entries:
+        units = _json_dict(entry.units_json)
+        tokens += _as_int(units.get("total_tokens"))
+        requests += _as_int(units.get("requests"))
+    return ReportCostBucket(
+        label=label,
+        infra_usd=round(infra, 4),
+        inference_usd=round(inference, 4),
+        total_usd=round(amount, 4),
+        share_percent=round(amount / total_usd * 100, 2) if total_usd else 0.0,
+        tokens=tokens,
+        requests=requests,
+        entries=len(entries),
+    )
+
+
+def _cost_dashboard(
+    entries: list[CostEntryModel],
+    task_keys: dict[str, str],
+) -> ReportCostDashboard:
+    total = sum(float(entry.amount_usd or 0.0) for entry in entries)
+    by_kind: dict[str, list[CostEntryModel]] = defaultdict(list)
+    by_task: dict[str, list[CostEntryModel]] = defaultdict(list)
+    by_day: dict[str, list[CostEntryModel]] = defaultdict(list)
+    for entry in entries:
+        by_kind[entry.kind or "other"].append(entry)
+        label = task_keys.get(entry.task_id or "", entry.task_id or "unassigned")
+        by_task[label].append(entry)
+        day = entry.created_at.date().isoformat() if entry.created_at else "unknown"
+        by_day[day].append(entry)
+    return ReportCostDashboard(
+        by_kind=[_cost_bucket(label, rows, total) for label, rows in sorted(by_kind.items())],
+        by_task=sorted(
+            (_cost_bucket(label, rows, total) for label, rows in by_task.items()),
+            key=lambda bucket: (-bucket.total_usd, bucket.label),
+        ),
+        by_day=[_cost_bucket(label, rows, total) for label, rows in sorted(by_day.items())],
+    )
+
+
 def _event_detail(payload: dict[str, Any]) -> str:
     for key in ("reason_code", "reason", "detail", "summary", "message", "error"):
         value = payload.get(key)
@@ -568,6 +630,7 @@ async def build_report(
         infra = await costs.total_cost(project_id, "infra")
         inference = await costs.total_cost(project_id, "inference")
         tokens, requests = await costs.usage_totals(project_id)
+        cost_entries = await costs.entries_for_project(project_id)
         spec_hash = project.spec_hash
 
     task_reports = [
@@ -579,6 +642,7 @@ async def build_report(
         for task in tasks
     ]
     counts = _task_counts(tasks)
+    cost_dashboard = _cost_dashboard(cost_entries, {task.id: task.key for task in tasks})
     test_results = _test_aggregates(task_reports)
     warnings = _warnings(events, task_reports)
     outstanding = _outstanding(task_reports, warnings)
@@ -643,6 +707,7 @@ async def build_report(
                 None if budget.max_requests is None else max(0, budget.max_requests - requests)
             ),
         ),
+        cost_dashboard=cost_dashboard,
         resource_events=_resource_events(events, task_reports),
         outstanding=outstanding,
         staging_instructions=_staging_instructions(project, project.staging_branch),
