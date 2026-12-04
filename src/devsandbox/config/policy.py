@@ -6,6 +6,7 @@ import re
 
 from ..common.types import (
     NetworkPolicy,
+    ProjectMode,
     ResourceProfile,
     host_matches_allowlist,
     split_allowed_host,
@@ -156,6 +157,26 @@ class SecurityPolicy:
     def autonomous_mode_allowed(self) -> bool:
         """Return whether projects may be escalated to autonomous mode."""
         return self._settings.security.allow_autonomous_mode
+
+    def ci_fix_allowed(self) -> bool:
+        """Return whether CI failure repair intake is enabled."""
+        return self._settings.ci_fix.enabled
+
+    def effective_ci_fix_mode(self) -> ProjectMode:
+        """Return the policy-limited mode for CI repair projects.
+
+        A configured autonomous repair is downgraded to supervised when
+        ``security.allow_autonomous_mode`` is false.  The worker records the
+        downgrade instead of silently widening the security policy.
+        """
+        configured = ProjectMode(self._settings.ci_fix.mode)
+        if configured is ProjectMode.AUTONOMOUS and not self.autonomous_mode_allowed():
+            return ProjectMode.SUPERVISED
+        return configured
+
+    def ci_fix_autonomous_allowed(self) -> bool:
+        """Return whether CI repair may run without human approval."""
+        return self.ci_fix_allowed() and self.effective_ci_fix_mode() is ProjectMode.AUTONOMOUS
 
     def max_retries(self, requested: int) -> int:
         """Return the effective retry budget (never above the policy default)."""

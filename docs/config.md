@@ -61,6 +61,31 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
   is resolved through the normal secret provider and is never stored in config,
   events, reports, or logs. DevSandbox opens at most one open PR/MR per staging
   branch and never merges it. See [gitmgr.md](gitmgr.md#pull-request-creation).
+- `ci_fix`: autonomous GitHub Actions failure repair (plan 13). Disabled by
+  default. `enabled` requires non-empty `allowed_repositories`, `token_ref`,
+  and `webhook_secret_ref`; `provider` is `github`, and `api_base` defaults to
+  `https://api.github.com` (HTTPS except loopback, no embedded credentials).
+  - `allowed_repositories` (`owner/name`) and `allowed_workflows` (workflow
+    display names; empty means all) narrow intake. `ignore_workflows` and
+    `ignore_branch_prefixes` skip known noise.
+  - `mode` is `autonomous` or `supervised`; an autonomous repair is downgraded
+    to supervised (with an event) when `security.allow_autonomous_mode=false`.
+  - `draft_pr` must stay `true`: repairs open a draft PR/MR after local
+    validation and are marked ready only when remote CI passes.
+    `repair_pull_requests`, `allowed_branches`, and
+    `default_branch_only=false` are reserved for the deferred PR-branch mode
+    and are rejected at startup.
+  - `dry_run` collects and redacts diagnostics without creating a project.
+  - Limits: `max_repairs_per_hour`, `max_repairs_per_commit`, `max_attempts`
+    (including one bounded continuation), `max_log_bytes`, `max_log_lines`,
+    `max_diagnostic_chars`, `max_webhook_bytes`,
+    `requeue_stale_after_seconds`, `verification_timeout_seconds`,
+    `verification_poll_seconds`, `max_consecutive_failures`,
+    `circuit_breaker_cooldown_seconds`, `api_timeout_seconds`.
+  - `log_redirect_hosts` allowlists the single redirect GitHub job logs may
+    follow; the client always drops `Authorization` on the redirect.
+  - The CI token is host-side only and never reaches an agent container,
+    prompt, event, report, or Git repository. See [ci-fix.md](ci-fix.md).
 - `api`: `host` (default `127.0.0.1`), `port`, `token` (prefer the top-level
   `DEVSANDBOX_API_TOKEN` alias), `additional_tokens` (JSON list of old tokens
   kept valid during a rotation window; empty and duplicate entries are
