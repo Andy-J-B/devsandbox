@@ -235,6 +235,28 @@ async def test_junit_testcases_fill_missing_aggregate_counts(tmp_path: Path) -> 
     )
 
 
+@pytest.mark.asyncio
+async def test_namespaced_junit_xml_is_parsed(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    reports.joinpath("junit.xml").write_text(
+        '<testsuites xmlns="urn:junit"><testsuite>'
+        "<testcase name='a'/>"
+        "<testcase name='b'><failure/></testcase>"
+        "</testsuite></testsuites>"
+    )
+    sandbox = FakeSandboxManager()
+    sandbox.queue_result(_result(tmp_path))
+    runner = _runner(sandbox, tmp_path)
+    result = await runner.run_check(
+        CheckSpec(name="tests", run="pytest", junit_xml_path="reports/junit.xml"),
+        tmp_path,
+        attempt_id="a1",
+    )
+
+    assert (result.tests_total, result.tests_failed) == (2, 1)
+
+
 @pytest.mark.parametrize(
     ("filename", "content", "format_name", "percent", "total", "covered"),
     [

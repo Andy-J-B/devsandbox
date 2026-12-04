@@ -161,7 +161,9 @@ def _parse_junit(path: Path, max_bytes: int) -> tuple[int, int, int, int] | None
 
     def _from_cases(element: ET.Element) -> tuple[int, int, int, int]:
         total = failed = skipped = errors = 0
-        for case in element.iter("testcase"):
+        for case in element.iter():
+            if case.tag.rsplit("}", 1)[-1] != "testcase":
+                continue
             total += 1
             tags = {child.tag.rsplit("}", 1)[-1] for child in case}
             if "failure" in tags:
@@ -172,14 +174,15 @@ def _parse_junit(path: Path, max_bytes: int) -> tuple[int, int, int, int] | None
                 skipped += 1
         return total, failed, skipped, errors
 
-    if root.tag == "testsuite":
+    root_tag = root.tag.rsplit("}", 1)[-1]
+    if root_tag == "testsuite":
         counts = _ints(root)
         return counts if counts[0] else _from_cases(root)
-    if root.tag == "testsuites":
+    if root_tag == "testsuites":
         counts = _ints(root)
         if counts[0]:
             return counts
-        suites = list(root.findall("testsuite"))
+        suites = [child for child in root if child.tag.rsplit("}", 1)[-1] == "testsuite"]
         if not suites:
             return _from_cases(root)
         total = failed = skipped = errors = 0
@@ -205,7 +208,7 @@ def _parse_coverage(path: Path, max_bytes: int, requested_format: str) -> Covera
     fmt = requested_format
     if fmt == "auto":
         stripped = text.lstrip()
-        if path.suffix == ".info" or stripped.startswith("TN:") or "\nLF:" in text:
+        if path.suffix == ".info" or stripped.startswith(("TN:", "SF:", "LF:")) or "\nLF:" in text:
             fmt = "lcov"
         elif "<report" in text and "<counter" in text:
             fmt = "jacoco"

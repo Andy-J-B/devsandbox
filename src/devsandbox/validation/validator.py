@@ -401,7 +401,7 @@ class ValidatorImpl:
                 attempt_id=str(ws.attempt_id),
                 phase="task",
                 task_id=task.id,
-                changed_paths=cs.files_changed,
+                changed_paths=list(dict.fromkeys([*cs.files_changed, *diff.files_changed])),
             )
         except Exception as exc:
             return _error_report(
