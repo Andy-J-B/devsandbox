@@ -2,23 +2,88 @@
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 
 from ...common.types import CommandConfidence, DetectedCommand
 from .base import Detection, RepoFiles
 
 _FRAMEWORKS: dict[str, str] = {
-    "spring-boot": "Spring Boot",
-    "spring-web": "Spring",
-    "quarkus": "Quarkus",
-    "micronaut": "Micronaut",
+    "android": "Android",
     "jakarta.servlet": "Jakarta EE",
     "junit": "JUnit",
+    "kotlin": "Kotlin",
+    "ktor": "Ktor",
+    "micronaut": "Micronaut",
+    "quarkus": "Quarkus",
+    "spring-boot": "Spring Boot",
+    "spring-web": "Spring",
 }
+
+_GRADLE_FRAMEWORKS: tuple[tuple[str, str], ...] = (
+    ("org.springframework.boot", "Spring Boot"),
+    ("io.quarkus", "Quarkus"),
+    ("io.micronaut", "Micronaut"),
+    ("io.ktor", "Ktor"),
+    ("org.junit", "JUnit"),
+    ('kotlin("jvm")', "Kotlin"),
+    ("org.jetbrains.kotlin", "Kotlin"),
+)
+
+_JVM_TOOLCHAIN_RE = re.compile(r"(?:jvmToolchain|JavaLanguageVersion\.of)\(\s*(\d+)\s*\)")
+_JAVA_COMPAT_RE = re.compile(r"sourceCompatibility\s*=\s*(?:JavaVersion\.VERSION_)?['\"]?(\d+)")
+_MAVEN_PROPERTY_NAMES = (
+    "java.version",
+    "maven.compiler.release",
+    "maven.compiler.source",
+    "maven.compiler.target",
+)
+_GRADLE_INCLUDE_RE = re.compile(r"include\s*\(?\s*(.+)")
+_QUOTED_RE = re.compile(r"""["'](:?[^"']+)["']""")
 
 
 def _junit_artifacts(text: str | None) -> list[str]:
     return [name for name in _FRAMEWORKS if text and name in text]
+
+
+def _maven_java_version(files: RepoFiles, poms: Sequence[str]) -> str:
+    for path in poms:
+        text = files.read(path) or ""
+        for name in _MAVEN_PROPERTY_NAMES:
+            match = re.search(rf"<{re.escape(name)}>\s*([^<]+?)\s*</{re.escape(name)}>", text)
+            if match:
+                return match.group(1).strip()
+    return ""
+
+
+def _gradle_java_version(text: str) -> str:
+    match = _JVM_TOOLCHAIN_RE.search(text) or _JAVA_COMPAT_RE.search(text)
+    return match.group(1) if match else ""
+
+
+def _gradle_modules(files: RepoFiles) -> list[str]:
+    modules: set[str] = set()
+    for path in files.by_name("settings.gradle", "settings.gradle.kts"):
+        text = files.read(path) or ""
+        for match in _GRADLE_INCLUDE_RE.finditer(text):
+            for name in _QUOTED_RE.findall(match.group(1)):
+                modules.add(name.lstrip(":"))
+    return sorted(modules)
+
+
+def _maven_modules(files: RepoFiles, poms: Sequence[str]) -> list[str]:
+    modules: set[str] = set()
+    for path in poms:
+        text = files.read(path) or ""
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            continue
+        for element in root.iter():
+            if element.tag.endswith("module") and element.text:
+                modules.add(element.text.strip())
+    return sorted(modules)
 
 
 class JavaDetector:
@@ -28,7 +93,7 @@ class JavaDetector:
 
     def detect(self, files: RepoFiles) -> Detection:
         """Return Java findings for ``files``."""
-        has_java = any(path.endswith(".java") for path in files.paths)
+        has_java = any(path.endswith((".java", ".kt", ".kts")) for path in files.paths)
         poms = files.by_name("pom.xml")
         gradles = files.by_name("build.gradle", "build.gradle.kts")
         if not poms and not gradles and not has_java:
@@ -40,10 +105,13 @@ class JavaDetector:
         build_commands: list[DetectedCommand] = []
         lint_commands: list[DetectedCommand] = []
         package_managers: list[str] = []
+        environment_hints: dict[str, str] = {}
+        key_files: list[str] = []
 
         if poms:
             manifests.extend(poms)
             package_managers.append("maven")
+            mvn = "./mvnw" if files.find("mvnw") else "mvn"
             full_text = "\n".join(files.read(path) or "" for path in poms)
             artifact_ids: list[str] = []
             for path in poms:
@@ -62,14 +130,14 @@ class JavaDetector:
                 frameworks.add(_FRAMEWORKS[artifact])
             test_commands.append(
                 DetectedCommand(
-                    command="mvn test",
+                    command=f"{mvn} test",
                     source=f"{poms[0]} found",
                     confidence=CommandConfidence.HIGH,
                 )
             )
             build_commands.append(
                 DetectedCommand(
-                    command="mvn package",
+                    command=f"{mvn} package",
                     source=f"{poms[0]} found",
                     confidence=CommandConfidence.HIGH,
                 )
@@ -77,20 +145,28 @@ class JavaDetector:
             if "checkstyle" in full_text or "spotless" in full_text:
                 lint_commands.append(
                     DetectedCommand(
-                        command="mvn verify",
+                        command=f"{mvn} verify",
                         source="pom.xml lint plugin found",
                         confidence=CommandConfidence.MEDIUM,
                     )
                 )
+            version = _maven_java_version(files, poms)
+            if version:
+                environment_hints["java_version"] = version
+            modules = _maven_modules(files, poms)
+            if modules:
+                environment_hints["maven_modules"] = ", ".join(modules)
+            key_files.extend(poms)
 
         if gradles:
             manifest = gradles[0]
             manifests.append(manifest)
             package_managers.append("gradle")
             text = "\n".join(files.read(path) or "" for path in gradles)
-            if "org.springframework.boot" in text:
-                frameworks.add(_FRAMEWORKS["spring-boot"])
-            command = "./gradlew" if files.by_name("gradlew") else "gradle"
+            for marker, framework in _GRADLE_FRAMEWORKS:
+                if marker in text:
+                    frameworks.add(framework)
+            command = "./gradlew" if files.find("gradlew") else "gradle"
             test_commands.append(
                 DetectedCommand(
                     command=f"{command} test",
@@ -105,6 +181,22 @@ class JavaDetector:
                     confidence=CommandConfidence.HIGH,
                 )
             )
+            if any(marker in text for marker in ("checkstyle", "spotless", "ktlint")):
+                lint_commands.append(
+                    DetectedCommand(
+                        command=f"{command} check",
+                        source=f"{manifest} lint plugin found",
+                        confidence=CommandConfidence.MEDIUM,
+                    )
+                )
+            version = _gradle_java_version(text)
+            if version:
+                environment_hints.setdefault("java_version", version)
+            modules = _gradle_modules(files)
+            if modules:
+                environment_hints["gradle_modules"] = ", ".join(modules)
+            key_files.extend(files.by_name("settings.gradle", "settings.gradle.kts"))
+            key_files.extend(gradles)
 
         test_layout: list[str] = []
         if any(path.startswith("src/test/java/") for path in files.paths):
@@ -117,10 +209,16 @@ class JavaDetector:
             conventions.append("checkstyle")
         if files.by_name(".editorconfig"):
             conventions.append("editorconfig")
+        if files.find("mvnw"):
+            conventions.append("maven-wrapper")
+        if files.find("gradlew"):
+            conventions.append("gradle-wrapper")
 
-        environment_hints: dict[str, str] = {}
         if package_managers:
-            environment_hints["package_manager"] = package_managers[0]
+            environment_hints["package_manager"] = sorted(set(package_managers))[0]
+
+        key_files.extend(files.by_name("checkstyle.xml"))
+        key_files.extend(files.find("mvnw", "gradlew"))
 
         return Detection(
             ecosystem=self.name,
@@ -133,7 +231,7 @@ class JavaDetector:
             test_layout=test_layout,
             conventions=conventions,
             environment_hints=environment_hints,
-            key_files=sorted(set(manifests)),
+            key_files=sorted(set(key_files)),
         )
 
 

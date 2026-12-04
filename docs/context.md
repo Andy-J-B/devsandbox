@@ -148,8 +148,8 @@ pytest tests/unit/test_context_*.py -q
 ```
 
 Fixtures under `tests/fixtures/repos/` (python-pytest, node-jest, go,
-rust-workspace, mixed, empty, no-tests, monorepo) are copied into temp dirs and
-built into real git + bare repositories. Tests cover detector findings, no-code-execution canaries,
+rust-workspace, java-maven, java-gradle, mixed, empty, no-tests, monorepo) are
+copied into temp dirs and built into real git + bare repositories. Tests cover detector findings, no-code-execution canaries,
 the staleness matrix, bundle budget/priorities/secrets, outcome history, and
 byte-identical profile JSON for the same revision.
 

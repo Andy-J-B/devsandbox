@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixture Maven wrapper; analyzer only checks for its presence.
+exec mvn "$@"

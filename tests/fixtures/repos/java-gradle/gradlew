@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixture Gradle wrapper; analyzer only checks for its presence.
+exec gradle "$@"

@@ -10,6 +10,7 @@ from tests.context_helpers import build_fixture_repo
 from devsandbox.common.types import CheckSpec, CommandConfidence
 from devsandbox.context.analyzer import RepoAnalyzer, analyze_repo
 from devsandbox.context.detectors import DEFAULT_DETECTORS, Detection, Detector, RepoFiles
+from devsandbox.context.detectors.java import JavaDetector
 from devsandbox.context.detectors.python import PythonDetector
 from devsandbox.context.detectors.rust import RustDetector
 
@@ -125,6 +126,80 @@ def test_rust_detector_handles_single_crate_and_workspace_members() -> None:
     assert detection.environment_hints["cargo_workspace"] == "crates/api"
 
 
+async def test_java_maven_profile(tmp_path) -> None:
+    fixture = build_fixture_repo(tmp_path, "java-maven")
+    profile = await analyze_repo(fixture.handle, fixture.revision)
+
+    assert profile.primary_language == "Java"
+    assert profile.package_managers == ["maven"]
+    assert {"Spring Boot", "JUnit"} <= set(profile.frameworks)
+    assert _commands(profile, "test")["./mvnw test"] == ("pom.xml found", "high")
+    assert "./mvnw package" in _commands(profile, "build")
+    assert "./mvnw verify" in _commands(profile, "lint")
+    assert profile.environment_hints["java_version"] == "21"
+    assert profile.environment_hints["package_manager"] == "maven"
+    assert {"checkstyle", "maven-wrapper"} <= set(profile.conventions)
+    assert "src/test/java/" in profile.test_layout
+
+
+async def test_java_gradle_profile(tmp_path) -> None:
+    fixture = build_fixture_repo(tmp_path, "java-gradle")
+    profile = await analyze_repo(fixture.handle, fixture.revision)
+
+    assert profile.primary_language == "Kotlin"
+    assert profile.package_managers == ["gradle"]
+    assert {"Spring Boot", "JUnit", "Kotlin"} <= set(profile.frameworks)
+    assert _commands(profile, "test")["./gradlew test"] == (
+        "build.gradle.kts found",
+        "high",
+    )
+    assert "./gradlew build" in _commands(profile, "build")
+    assert profile.environment_hints["java_version"] == "21"
+    assert "gradle-wrapper" in profile.conventions
+    assert "src/test/kotlin/" in profile.test_layout
+
+
+def test_java_detector_reads_modules_and_wrappers() -> None:
+    files = RepoFiles(
+        paths=(
+            "pom.xml",
+            "mvnw",
+            "module-a/pom.xml",
+            "src/test/java/AppTest.java",
+        ),
+        contents={
+            "pom.xml": (
+                "<project><modules><module>module-a</module></modules>"
+                "<properties><java.version>17</java.version></properties>"
+                "<dependencies><dependency><artifactId>junit-jupiter</artifactId>"
+                "</dependency></dependencies></project>"
+            )
+        },
+    )
+    detection = JavaDetector().detect(files)
+    assert detection.test_commands[0].command == "./mvnw test"
+    assert detection.environment_hints["java_version"] == "17"
+    assert detection.environment_hints["maven_modules"] == "module-a"
+    assert "JUnit" in detection.frameworks
+    assert "maven-wrapper" in detection.conventions
+
+    gradle = RepoFiles(
+        paths=("build.gradle.kts", "settings.gradle.kts"),
+        contents={
+            "build.gradle.kts": (
+                'plugins { id("org.springframework.boot") version "3.3.0" }\n'
+                "kotlin { jvmToolchain(21) }\n"
+            ),
+            "settings.gradle.kts": 'include(":app", ":lib")\n',
+        },
+    )
+    detection = JavaDetector().detect(gradle)
+    assert detection.test_commands[0].command == "gradle test"
+    assert detection.environment_hints["java_version"] == "21"
+    assert detection.environment_hints["gradle_modules"] == "app, lib"
+    assert "Spring Boot" in detection.frameworks
+
+
 async def test_mixed_profile(tmp_path) -> None:
     fixture = build_fixture_repo(tmp_path, "mixed")
     profile = await analyze_repo(fixture.handle, fixture.revision)
@@ -232,6 +307,8 @@ def test_python_detector_is_independently_testable() -> None:
         ("node-jest", "TypeScript"),
         ("go", "Go"),
         ("rust-workspace", "Rust"),
+        ("java-maven", "Java"),
+        ("java-gradle", "Kotlin"),
     ],
 )
 async def test_primary_language_detection(tmp_path, fixture_name, expected_language) -> None:
