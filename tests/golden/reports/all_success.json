@@ -103,6 +103,27 @@
               "subject": "build the app"
             }
           ],
+          "diff": {
+            "additions": 3,
+            "available": true,
+            "deletions": 1,
+            "error": "",
+            "files": [
+              {
+                "additions": 3,
+                "binary": false,
+                "deletions": 1,
+                "path": "src/app.py",
+                "status": "M"
+              }
+            ],
+            "files_changed": [
+              "src/app.py"
+            ],
+            "stat": "",
+            "text": "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,3 @@\n-x = 0\n+x = 1\n",
+            "truncated": false
+          },
           "duration_seconds": 960.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -149,6 +170,27 @@
           "subject": "build the app"
         }
       ],
+      "diff": {
+        "additions": 3,
+        "available": true,
+        "deletions": 1,
+        "error": "",
+        "files": [
+          {
+            "additions": 3,
+            "binary": false,
+            "deletions": 1,
+            "path": "src/app.py",
+            "status": "M"
+          }
+        ],
+        "files_changed": [
+          "src/app.py"
+        ],
+        "stat": "",
+        "text": "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,3 @@\n-x = 0\n+x = 1\n",
+        "truncated": false
+      },
       "duration_seconds": 960.0,
       "failure": null,
       "files_changed": [
@@ -197,6 +239,19 @@
               "subject": "add tests"
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": true,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [
+              "tests/test_app.py"
+            ],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 960.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -243,6 +298,19 @@
           "subject": "add tests"
         }
       ],
+      "diff": {
+        "additions": 0,
+        "available": true,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [
+          "tests/test_app.py"
+        ],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 960.0,
       "failure": null,
       "files_changed": [

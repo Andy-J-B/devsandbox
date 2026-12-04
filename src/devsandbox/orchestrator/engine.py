@@ -1480,6 +1480,7 @@ class OrchestratorEngine:
                     result_json={
                         "staging_commit": result.staging_commit,
                         "files_changed": changes.files_changed,
+                        "diff_stat": changes.diff_stat,
                     },
                 )
             except InvalidTransition:

@@ -99,6 +99,19 @@
               "subject": ""
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": true,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [
+              "src/app.py"
+            ],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 1560.0,
           "exit_status": "exited_ok",
           "failure": {
@@ -150,6 +163,19 @@
           "subject": ""
         }
       ],
+      "diff": {
+        "additions": 0,
+        "available": true,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [
+          "src/app.py"
+        ],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 1560.0,
       "failure": {
         "detail": {},

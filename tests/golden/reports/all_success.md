@@ -32,6 +32,22 @@
 - **Files changed:** src/app.py
 - **Commits:** `c1` build the app
 
+**Diff**
+
+1 file(s), +3 / -1
+
+| File | Status | Additions | Deletions |
+| --- | --- | --- | --- |
+| src/app.py | M | 3 | 1 |
+
+```diff
+--- a/src/app.py
++++ b/src/app.py
+@@ -1 +1,3 @@
+-x = 0
++x = 1
+```
+
 **Attempts**
 
 | # | Status | Outcome | Started | Duration | Head | Validation |
@@ -52,6 +68,10 @@
 - **Duration:** 960.0s
 - **Files changed:** tests/test_app.py
 - **Commits:** `c2` add tests
+
+**Diff**
+
+1 file(s)
 
 **Attempts**
 

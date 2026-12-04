@@ -33,6 +33,10 @@
 - **Commits:** `c1`
 - **Failure:** `git_conflict` — conflict in src/app.py
 
+**Diff**
+
+1 file(s)
+
 **Attempts**
 
 | # | Status | Outcome | Started | Duration | Head | Validation |

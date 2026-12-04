@@ -1767,6 +1767,9 @@
             "title": "Commits",
             "type": "array"
           },
+          "diff": {
+            "$ref": "#/components/schemas/ReportDiff"
+          },
           "duration_seconds": {
             "default": 0.0,
             "title": "Duration Seconds",
@@ -2139,6 +2142,96 @@
           }
         },
         "title": "ReportCounts",
+        "type": "object"
+      },
+      "ReportDiff": {
+        "description": "Bounded diff evidence persisted with validation results.",
+        "properties": {
+          "additions": {
+            "default": 0,
+            "title": "Additions",
+            "type": "integer"
+          },
+          "available": {
+            "default": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "deletions": {
+            "default": 0,
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReportDiffFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "files_changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files Changed",
+            "type": "array"
+          },
+          "stat": {
+            "default": "",
+            "title": "Stat",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "ReportDiff",
+        "type": "object"
+      },
+      "ReportDiffFile": {
+        "description": "Per-file change statistics for a task or attempt.",
+        "properties": {
+          "additions": {
+            "default": 0,
+            "title": "Additions",
+            "type": "integer"
+          },
+          "binary": {
+            "default": false,
+            "title": "Binary",
+            "type": "boolean"
+          },
+          "deletions": {
+            "default": 0,
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "status": {
+            "default": "M",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ReportDiffFile",
         "type": "object"
       },
       "ReportFailure": {
@@ -2518,6 +2611,9 @@
             },
             "title": "Commits",
             "type": "array"
+          },
+          "diff": {
+            "$ref": "#/components/schemas/ReportDiff"
           },
           "duration_seconds": {
             "default": 0.0,

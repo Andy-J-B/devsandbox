@@ -38,6 +38,8 @@ from .models import (
     ReportCommit,
     ReportCosts,
     ReportCounts,
+    ReportDiff,
+    ReportDiffFile,
     ReportFailure,
     ReportHeader,
     ReportIntegration,
@@ -92,6 +94,54 @@ def _json_dict(value: Any) -> dict[str, Any]:
             return {}
         return loaded if isinstance(loaded, dict) else {}
     return {}
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _diff_from(
+    data: dict[str, Any],
+    *,
+    fallback_files: list[str],
+    stat: str = "",
+) -> ReportDiff:
+    """Build a report diff from persisted validation/result evidence."""
+    files: list[ReportDiffFile] = []
+    for item in data.get("files") or []:
+        if not isinstance(item, dict) or not item.get("path"):
+            continue
+        files.append(
+            ReportDiffFile(
+                path=str(item["path"]),
+                additions=_as_int(item.get("additions")),
+                deletions=_as_int(item.get("deletions")),
+                status=str(item.get("status") or "M"),
+                binary=bool(item.get("binary")),
+            )
+        )
+    raw_changed = data.get("files_changed")
+    changed = (
+        [str(path) for path in raw_changed]
+        if isinstance(raw_changed, list)
+        else [item.path for item in files]
+    )
+    if not changed:
+        changed = list(fallback_files)
+    return ReportDiff(
+        available=bool(data.get("available", bool(data) or bool(fallback_files))),
+        error=str(data.get("error") or ""),
+        files=files,
+        files_changed=changed,
+        additions=_as_int(data.get("additions")),
+        deletions=_as_int(data.get("deletions")),
+        truncated=bool(data.get("truncated")),
+        stat=stat,
+        text=str(data.get("text") or ""),
+    )
 
 
 def _failure(raw: Any) -> ReportFailure | None:
@@ -197,6 +247,10 @@ def _attempt_report(
     files_changed = report.get("files_changed")
     if not isinstance(files_changed, list):
         files_changed = []
+    diff = _diff_from(
+        _json_dict(report.get("diff")),
+        fallback_files=[str(path) for path in files_changed],
+    )
     return ReportAttempt(
         number=attempt.number,
         status=attempt.status,
@@ -209,6 +263,7 @@ def _attempt_report(
         head_commit=attempt.head_commit,
         commits=commits,
         files_changed=[str(path) for path in files_changed],
+        diff=diff,
         checks=checks,
         validation_status=report.get("status"),
         validation_summary=str(report.get("summary") or ""),
@@ -246,6 +301,24 @@ def _task_report(
         files_changed = []
     if not files_changed and attempt_reports:
         files_changed = list(attempt_reports[-1].files_changed)
+    result_diff = _json_dict(result.get("diff"))
+    diff_stat = str(result.get("diff_stat") or "")
+    if result_diff:
+        diff = _diff_from(
+            result_diff,
+            fallback_files=[str(path) for path in files_changed],
+            stat=diff_stat,
+        )
+    elif attempt_reports:
+        diff = attempt_reports[-1].diff
+        if diff_stat and diff_stat != diff.stat:
+            diff = diff.model_copy(update={"stat": diff_stat})
+    else:
+        diff = _diff_from(
+            {},
+            fallback_files=[str(path) for path in files_changed],
+            stat=diff_stat,
+        )
     duration = sum(attempt.duration_seconds for attempt in attempt_reports)
     if duration == 0.0 and TaskStatus(task.status) in _TERMINAL_TASK_STATES:
         duration = _duration(task.created_at, task.updated_at)
@@ -262,6 +335,7 @@ def _task_report(
         attempts=attempt_reports,
         commits=commits,
         files_changed=[str(path) for path in files_changed],
+        diff=diff,
         checks=checks,
         failure=_failure(task.failure_json),
         blocked_by=dependencies,

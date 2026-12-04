@@ -31,6 +31,10 @@
 - **Duration:** 960.0s
 - **Failure:** `validation_failed` — base checks failed
 
+**Diff**
+
+_Diff unavailable._
+
 **Attempts**
 
 | # | Status | Outcome | Started | Duration | Head | Validation |
@@ -51,6 +55,10 @@
 - **Duration:** 0.0s
 - **Depends on:** task-blocked_chain-next
 
+**Diff**
+
+_Diff unavailable._
+
 **Attempts**
 
 _No attempts._
@@ -62,6 +70,10 @@ _No attempts._
 - **Duration:** 240.0s
 - **Depends on:** task-blocked_chain-base
 - **Blocked reason:** dependency base failed
+
+**Diff**
+
+_Diff unavailable._
 
 **Attempts**
 

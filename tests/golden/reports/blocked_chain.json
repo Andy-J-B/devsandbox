@@ -82,6 +82,17 @@
             }
           ],
           "commits": [],
+          "diff": {
+            "additions": 0,
+            "available": false,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 960.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -121,6 +132,17 @@
         }
       ],
       "commits": [],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 960.0,
       "failure": {
         "detail": {},
@@ -147,6 +169,17 @@
       "blocked_reason": null,
       "checks": [],
       "commits": [],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 0.0,
       "failure": null,
       "files_changed": [],
@@ -168,6 +201,17 @@
       "blocked_reason": "dependency base failed",
       "checks": [],
       "commits": [],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 240.0,
       "failure": null,
       "files_changed": [],

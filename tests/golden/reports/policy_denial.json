@@ -96,6 +96,17 @@
               "subject": ""
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": false,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 2160.0,
           "exit_status": "exited_ok",
           "failure": {
@@ -145,6 +156,17 @@
           "subject": ""
         }
       ],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 2160.0,
       "failure": {
         "detail": {},

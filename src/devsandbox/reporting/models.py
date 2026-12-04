@@ -62,6 +62,34 @@ class ReportCommit(BaseModel):
     subject: str = ""
 
 
+class ReportDiffFile(BaseModel):
+    """Per-file change statistics for a task or attempt."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    additions: int = 0
+    deletions: int = 0
+    status: str = "M"
+    binary: bool = False
+
+
+class ReportDiff(BaseModel):
+    """Bounded diff evidence persisted with validation results."""
+
+    model_config = ConfigDict(frozen=True)
+
+    available: bool = False
+    error: str = ""
+    files: list[ReportDiffFile] = Field(default_factory=list)
+    files_changed: list[str] = Field(default_factory=list)
+    additions: int = 0
+    deletions: int = 0
+    truncated: bool = False
+    stat: str = ""
+    text: str = ""
+
+
 class ReportCheckResult(BaseModel):
     """One validation check result inside an attempt."""
 
@@ -108,6 +136,7 @@ class ReportAttempt(BaseModel):
     head_commit: str | None = None
     commits: list[ReportCommit] = Field(default_factory=list)
     files_changed: list[str] = Field(default_factory=list)
+    diff: ReportDiff = Field(default_factory=ReportDiff)
     checks: list[ReportCheckResult] = Field(default_factory=list)
     validation_status: str | None = None
     validation_summary: str = ""
@@ -134,6 +163,7 @@ class ReportTask(BaseModel):
     attempts: list[ReportAttempt] = Field(default_factory=list)
     commits: list[ReportCommit] = Field(default_factory=list)
     files_changed: list[str] = Field(default_factory=list)
+    diff: ReportDiff = Field(default_factory=ReportDiff)
     checks: list[ReportCheckResult] = Field(default_factory=list)
     failure: ReportFailure | None = None
     blocked_by: list[str] = Field(default_factory=list)
@@ -232,6 +262,8 @@ __all__ = [
     "ReportCommit",
     "ReportCosts",
     "ReportCounts",
+    "ReportDiff",
+    "ReportDiffFile",
     "ReportFailure",
     "ReportHeader",
     "ReportIntegration",

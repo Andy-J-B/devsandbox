@@ -32,6 +32,10 @@
 - **Commits:** `c1`
 - **Failure:** `tampering` — agent modified a restricted test file
 
+**Diff**
+
+_Diff unavailable._
+
 **Attempts**
 
 | # | Status | Outcome | Started | Duration | Head | Validation |

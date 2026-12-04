@@ -52,6 +52,32 @@ class CoverageSummary(BaseModel):
     format: str = ""
 
 
+class DiffFileSummary(BaseModel):
+    """Per-file change statistics captured during validation pre-checks."""
+
+    path: str
+    additions: int = 0
+    deletions: int = 0
+    status: str = "M"
+    binary: bool = False
+
+
+class DiffEvidence(BaseModel):
+    """Bounded diff evidence persisted with a validation report.
+
+    ``text`` is a truncated unified diff (no colour, zero context) so reports
+    can show reviewers what changed without re-running git.
+    """
+
+    available: bool = True
+    error: str = ""
+    files: list[DiffFileSummary] = Field(default_factory=list)
+    additions: int = 0
+    deletions: int = 0
+    truncated: bool = False
+    text: str = ""
+
+
 class CheckResult(BaseModel):
     """Outcome of one validation check.
 
@@ -171,6 +197,7 @@ class ValidationReport(BaseModel):
 
     status: ReportStatus = "failed"
     checks: list[CheckResult] = Field(default_factory=list)
+    diff: DiffEvidence | None = None
     failures: list[ValidationFailure] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
@@ -216,6 +243,8 @@ __all__ = [
     "CheckResult",
     "CheckStatus",
     "CoverageSummary",
+    "DiffEvidence",
+    "DiffFileSummary",
     "Evidence",
     "FailureKind",
     "ReportStatus",

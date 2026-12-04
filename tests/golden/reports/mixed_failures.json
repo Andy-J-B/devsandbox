@@ -106,6 +106,19 @@
               "subject": ""
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": true,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [
+              "src/app.py"
+            ],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 960.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -152,6 +165,19 @@
           "subject": ""
         }
       ],
+      "diff": {
+        "additions": 0,
+        "available": true,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [
+          "src/app.py"
+        ],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 960.0,
       "failure": null,
       "files_changed": [
@@ -188,6 +214,17 @@
             }
           ],
           "commits": [],
+          "diff": {
+            "additions": 0,
+            "available": false,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 1080.0,
           "exit_status": "timeout",
           "failure": null,
@@ -227,6 +264,17 @@
         }
       ],
       "commits": [],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 1080.0,
       "failure": {
         "detail": {},
@@ -271,6 +319,20 @@
               "subject": ""
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": true,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [
+              "src/app.py",
+              "tests/test_app.py"
+            ],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 1080.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -317,6 +379,17 @@
               "subject": ""
             }
           ],
+          "diff": {
+            "additions": 0,
+            "available": false,
+            "deletions": 0,
+            "error": "",
+            "files": [],
+            "files_changed": [],
+            "stat": "",
+            "text": "",
+            "truncated": false
+          },
           "duration_seconds": 1080.0,
           "exit_status": "exited_ok",
           "failure": null,
@@ -365,6 +438,17 @@
           "subject": ""
         }
       ],
+      "diff": {
+        "additions": 0,
+        "available": false,
+        "deletions": 0,
+        "error": "",
+        "files": [],
+        "files_changed": [],
+        "stat": "",
+        "text": "",
+        "truncated": false
+      },
       "duration_seconds": 2160.0,
       "failure": {
         "detail": {},

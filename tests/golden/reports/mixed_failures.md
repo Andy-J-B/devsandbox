@@ -32,6 +32,10 @@
 - **Files changed:** src/app.py
 - **Commits:** `c1`
 
+**Diff**
+
+1 file(s)
+
 **Attempts**
 
 | # | Status | Outcome | Started | Duration | Head | Validation |
@@ -51,6 +55,10 @@
 - **Attempts:** 1 / retries 1
 - **Duration:** 1080.0s
 - **Failure:** `timeout` — agent exceeded the time limit
+
+**Diff**
+
+_Diff unavailable._
 
 **Attempts**
 
@@ -73,6 +81,10 @@
 - **Commits:** `c2`, `c3`
 - **Failure:** `validation_failed` — tests failed after retries
 - **Log pointer:** `logs/att-mixed_failures-test-2/stdout.log`
+
+**Diff**
+
+_Diff unavailable._
 
 **Attempts**
 

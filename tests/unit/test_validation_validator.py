@@ -16,7 +16,7 @@ from devsandbox.config.settings import DevSandboxSettings
 from devsandbox.gitmgr.interfaces import ChangeSet, Workspace
 from devsandbox.sandbox.interfaces import SandboxResult
 from devsandbox.validation.config import ValidationConfig
-from devsandbox.validation.diff import DiffSummary
+from devsandbox.validation.diff import DiffFile, DiffSummary
 from devsandbox.validation.models import BaselineReport, FailureKind
 from devsandbox.validation.validator import ValidatorImpl
 
@@ -158,6 +158,29 @@ async def test_lying_agent_with_no_changes_fails(tmp_path: Path) -> None:
     assert report.blame == "agent"
     assert "no changes" in report.summary_for_retry
     assert sandbox.calls == []
+
+
+@pytest.mark.asyncio
+async def test_validation_report_persists_bounded_diff_evidence(tmp_path: Path) -> None:
+    sandbox = FakeSandboxManager()
+    _queue(sandbox, tmp_path, exit_code=0)
+    diff = DiffSummary(
+        files=[DiffFile(path="src/app.py", additions=3, deletions=1)],
+        files_changed=["src/app.py"],
+        additions=3,
+        deletions=1,
+        text="--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,3 @@\n-x = 0\n+x = 1\n",
+    )
+    validator = _validator(tmp_path, sandbox, diff=diff)
+
+    report = await validator.validate_task(_task(), _workspace(tmp_path), _cs())
+
+    assert report.diff is not None
+    assert report.diff.available is True
+    assert report.diff.additions == 3
+    assert report.diff.deletions == 1
+    assert report.diff.files[0].path == "src/app.py"
+    assert "+++ b/src/app.py" in report.diff.text
 
 
 @pytest.mark.asyncio

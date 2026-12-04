@@ -24,14 +24,26 @@ The API and CLI render it via:
 | --- | --- |
 | Header | project id/name, spec hash, mode, overall status, repo source, main branch, base commit, staging branch and head, plan id/version, started/finished, generated-at |
 | Counts | total, completed, failed, blocked, cancelled, pending, ready, running, retry-wait, other |
-| Per task | title, status, attempt count/budget, duration, commits (sha + subject), files changed, validation checks with pass/fail and test counts, failure (kind/summary/detail/log pointer), blocked-by chain/reason, result |
-| Per attempt | outcome, status, exit status, start/finish/duration, base/head commit, commits, files, checks, validation status/summary, failure, token usage, peak memory, log pointer |
+| Per task | title, status, attempt count/budget, duration, commits (sha + subject), files changed, diff summary/files, validation checks with pass/fail and test counts, failure (kind/summary/detail/log pointer), blocked-by chain/reason, result |
+| Per attempt | outcome, status, exit status, start/finish/duration, base/head commit, commits, files, diff evidence, checks, validation status/summary, failure, token usage, peak memory, log pointer |
 | Integration history | staging before → after, status, conflicting files, detail, timestamp |
 | Test results | checks aggregated across attempts: passed/failed/timeout/error/skipped/total |
 | Costs | infra USD, inference USD, total, token/request totals, remaining token/request budget (shown separately, 00 §8.10) |
 | Resource/limit events | pressure deferrals, circuit breakers, policy denials, timeouts, OOMs |
 | Outstanding work | unresolved failures, blocked tasks with reasons, suggested next actions, warnings (baseline failures, tampering signals, policy denials) |
 | Staging instructions | read-only commands to review the diff, list commits, and merge manually; DevSandbox never merges to `main` |
+
+## Diff viewing
+
+Validation pre-checks already compute a bounded diff. Plan 38 persists that
+summary in the attempt's validation report (`diff`: availability, per-file
+`+`/`-` counts, status, truncation flag, and a text excerpt capped at 64 KiB)
+and the report builder exposes it as `ReportAttempt.diff` and
+`ReportTask.diff`. Task results may also carry `diff_stat` from the
+integration step. Markdown renders a file table plus fenced `diff` text; the
+JSON report carries the same structured fields. No host paths or git commands
+are needed to render a report, so old attempts without diff evidence simply
+show `_Diff unavailable._`.
 
 ## Determinism and redaction
 

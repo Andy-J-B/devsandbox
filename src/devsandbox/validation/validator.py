@@ -24,6 +24,8 @@ from .models import (
     BaselineComparison,
     BaselineReport,
     CheckResult,
+    DiffEvidence,
+    DiffFileSummary,
     Evidence,
     FailureKind,
     TamperingSignal,
@@ -44,6 +46,7 @@ from .workspace import (
 
 _RETRY_SUMMARY_BYTES = 6_000
 _LOG_EXCERPT_BYTES = 1_500
+_DIFF_TEXT_BYTES = 64_000
 
 
 def _cap(text: str, max_bytes: int) -> str:
@@ -118,6 +121,36 @@ def _summary_for_retry(
     return _cap("\n".join(lines), _RETRY_SUMMARY_BYTES)
 
 
+def _diff_evidence(summary: DiffSummary | None) -> DiffEvidence | None:
+    """Convert a diff summary into bounded, JSON-serialisable evidence."""
+    if summary is None:
+        return None
+    text = summary.text
+    truncated = summary.truncated
+    encoded = text.encode("utf-8")
+    if len(encoded) > _DIFF_TEXT_BYTES:
+        text = encoded[:_DIFF_TEXT_BYTES].decode("utf-8", errors="ignore")
+        truncated = True
+    return DiffEvidence(
+        available=summary.available,
+        error=summary.error,
+        files=[
+            DiffFileSummary(
+                path=item.path,
+                additions=item.additions,
+                deletions=item.deletions,
+                status=item.status,
+                binary=item.binary,
+            )
+            for item in summary.files
+        ],
+        additions=summary.additions,
+        deletions=summary.deletions,
+        truncated=truncated,
+        text=text,
+    )
+
+
 def _report_from_results(
     *,
     task_label: str,
@@ -125,6 +158,7 @@ def _report_from_results(
     config: ValidationConfig,
     warnings: list[str] | None = None,
     tampering: TamperingSignal | None = None,
+    diff: DiffEvidence | None = None,
 ) -> ValidationReport:
     warnings = list(warnings or [])
     warnings.extend(
@@ -184,6 +218,7 @@ def _report_from_results(
     report = ValidationReport(
         status=status,  # type: ignore[arg-type]
         checks=results,
+        diff=diff,
         failures=failures,
         evidence=_evidence_from_results(results),
         warnings=warnings,
@@ -323,6 +358,7 @@ class ValidatorImpl:
             return _error_report(
                 f"could not run validation pre-checks: {type(exc).__name__}: {exc}"
             )
+        diff_evidence = _diff_evidence(diff)
 
         if pre.infra_error:
             return _error_report(
@@ -330,10 +366,11 @@ class ValidatorImpl:
                 failures=pre.failures,
                 warnings=pre.warnings,
                 tampering=tampering,
-            )
+            ).model_copy(update={"diff": diff_evidence})
         if pre.failures:
             report = ValidationReport(
                 status="failed",
+                diff=diff_evidence,
                 failures=pre.failures,
                 warnings=pre.warnings,
                 summary="validation failed: "
@@ -350,7 +387,9 @@ class ValidatorImpl:
         checks = list(task.checks) or list(self._default_checks)
         config_error = self._checks_config_error(checks)
         if config_error is not None:
-            return _error_report(config_error, warnings=pre.warnings, tampering=tampering)
+            return _error_report(
+                config_error, warnings=pre.warnings, tampering=tampering
+            ).model_copy(update={"diff": diff_evidence})
 
         scratch = scratch_workspace_path(self._data_root, str(ws.attempt_id))
         try:
@@ -368,7 +407,7 @@ class ValidatorImpl:
                 f"could not run task validation: {type(exc).__name__}: {exc}",
                 warnings=pre.warnings,
                 tampering=tampering,
-            )
+            ).model_copy(update={"diff": diff_evidence})
         finally:
             if not self._config.keep_scratch_on_failure:
                 cleanup_scratch(self._data_root, str(ws.attempt_id))
@@ -379,6 +418,7 @@ class ValidatorImpl:
             config=self._config,
             warnings=pre.warnings,
             tampering=tampering,
+            diff=diff_evidence,
         )
         return self._apply_baseline(report, results, f"task {task.id}")
 

@@ -6,7 +6,7 @@ import html
 import json
 from collections.abc import Sequence
 
-from .models import ProjectReport, ReportAttempt, ReportTask
+from .models import ProjectReport, ReportAttempt, ReportDiff, ReportTask
 
 
 def _fmt(value: object | None, *, empty: str = "—") -> str:
@@ -67,6 +67,41 @@ def _checks_markdown(task: ReportTask) -> str:
     return "\n\n" + _table(["Check", "Status", "Required", "Duration", "Exit", "Summary"], rows)
 
 
+def _diff_markdown(diff: ReportDiff) -> str:
+    if not diff.available and not diff.files_changed and not diff.stat and not diff.text:
+        return "_Diff unavailable._"
+    summary = f"{len(diff.files_changed)} file(s)"
+    if diff.files or diff.additions or diff.deletions:
+        summary += f", +{diff.additions} / -{diff.deletions}"
+    if diff.truncated:
+        summary += " (truncated)"
+    lines = [summary]
+    if diff.error:
+        lines.append(f"_{diff.error}_")
+    if diff.files:
+        lines.extend(
+            [
+                "",
+                _table(
+                    ["File", "Status", "Additions", "Deletions"],
+                    [
+                        [item.path, item.status, item.additions, item.deletions]
+                        for item in diff.files
+                    ],
+                ),
+            ]
+        )
+    if diff.stat:
+        lines.extend(["", "```", diff.stat.rstrip("\n"), "```"])
+    if diff.text:
+        text = diff.text.rstrip("\n")
+        text_lines = text.splitlines()
+        if len(text_lines) > 200:
+            text = "\n".join(text_lines[:200]) + "\n[... diff truncated ...]"
+        lines.extend(["", "```diff", text, "```"])
+    return "\n".join(lines)
+
+
 def _task_markdown(task: ReportTask) -> str:
     lines = [
         f"### {task.key} — {task.title}",
@@ -90,6 +125,7 @@ def _task_markdown(task: ReportTask) -> str:
         lines.append(f"- **Failure:** `{task.failure.kind}` — {task.failure.summary}")
         if task.failure.log_tail_pointer:
             lines.append(f"- **Log pointer:** `{task.failure.log_tail_pointer}`")
+    lines.extend(["", "**Diff**", "", _diff_markdown(task.diff)])
     lines.extend(["", "**Attempts**", "", _attempts_markdown(task.attempts)])
     checks = _checks_markdown(task)
     if checks:

@@ -56,13 +56,17 @@ def _validation(
     summary: str = "all checks passed",
     checks: list[dict[str, Any]] | None = None,
     files: list[str] | None = None,
+    diff: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "status": status,
         "summary": summary,
         "checks": checks or [_check("pytest")],
         "files_changed": files or [],
     }
+    if diff is not None:
+        payload["diff"] = diff
+    return payload
 
 
 def _project(
@@ -296,7 +300,26 @@ async def seed_report_scenario(
                 started=2,
                 finished=18,
                 head_commit="c1",
-                validation=_validation(files=["src/app.py"]),
+                validation=_validation(
+                    files=["src/app.py"],
+                    diff={
+                        "available": True,
+                        "files": [
+                            {
+                                "path": "src/app.py",
+                                "additions": 3,
+                                "deletions": 1,
+                                "status": "M",
+                            }
+                        ],
+                        "files_changed": ["src/app.py"],
+                        "additions": 3,
+                        "deletions": 1,
+                        "text": (
+                            "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,3 @@\n-x = 0\n+x = 1\n"
+                        ),
+                    },
+                ),
             ),
             _attempt(
                 scenario,
