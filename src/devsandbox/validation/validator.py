@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from ..common.redaction import redact
 from ..common.time import utcnow
 from ..common.types import CheckSpec, RepoHandle, TaskSpec
 from ..config.policy import SecurityPolicy
@@ -125,7 +126,7 @@ def _diff_evidence(summary: DiffSummary | None) -> DiffEvidence | None:
     """Convert a diff summary into bounded, JSON-serialisable evidence."""
     if summary is None:
         return None
-    text = summary.text
+    text = str(redact(summary.text))
     truncated = summary.truncated
     encoded = text.encode("utf-8")
     if len(encoded) > _DIFF_TEXT_BYTES:
@@ -133,7 +134,7 @@ def _diff_evidence(summary: DiffSummary | None) -> DiffEvidence | None:
         truncated = True
     return DiffEvidence(
         available=summary.available,
-        error=summary.error,
+        error=str(redact(summary.error)),
         files=[
             DiffFileSummary(
                 path=item.path,
