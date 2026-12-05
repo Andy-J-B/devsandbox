@@ -109,6 +109,9 @@ def make_container(
     auto_approve: bool = True,
     report_builder: Any = None,
     docker_ping: Any = None,
+    ci_fix: Any = None,
+    ci_worker: Any = None,
+    ci_webhook_secret: SecretStr | None = None,
 ) -> AppContainer:
     """Wire the real project/plan services to fake external managers."""
     git = git or FakeGitManager()
@@ -153,6 +156,9 @@ def make_container(
         git=git,
         docker_ping=docker_ping,
         report_builder=report_builder or default_report_builder,
+        ci_fix=ci_fix,
+        ci_worker=ci_worker,
+        ci_webhook_secret=ci_webhook_secret,
         extra={"git": git, "planner": planner, "context": context},
     )
 

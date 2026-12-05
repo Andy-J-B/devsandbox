@@ -126,6 +126,29 @@ async def test_error_detail_is_redacted_and_bounded() -> None:
     assert len(str(excinfo.value)) < 600
 
 
+async def test_manual_scan_queries_repository_and_branch() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/repos/acme/widgets":
+            return httpx.Response(200, json={"full_name": "acme/widgets", "default_branch": "main"})
+        if request.url.path.endswith("/actions/runs"):
+            assert request.url.params["branch"] == "main"
+            assert request.url.params["per_page"] == "10"
+            return httpx.Response(200, json={"workflow_runs": [{"id": 3}]})
+        raise AssertionError(f"unexpected request: {request.url}")
+
+    client = _client(handler)
+
+    repository = await client.fetch_repository("acme/widgets")
+    runs = await client.list_runs_for_branch("acme/widgets", "main", per_page=10)
+
+    assert repository["default_branch"] == "main"
+    assert runs == [{"id": 3}]
+    assert len(seen) == 2
+
+
 async def test_verification_queries_use_exact_sha() -> None:
     seen: list[httpx.Request] = []
     sha = "a" * 40

@@ -24,6 +24,7 @@ from ..orchestrator import events
 from ..orchestrator.project_service import ProjectService
 from ..planner.models import PlanStatus
 from .interfaces import CIActionsProvider
+from .manual import ManualIntakeError, failure_from_api_run, run_created_at, validate_repository
 from .models import (
     CIDiagnostics,
     CIFailure,
@@ -44,6 +45,7 @@ from .normalize import (
 )
 from .planner import RepairPlanner
 from .spec import build_repair_spec
+from .webhook import intake_decision
 
 _MAX_FAILED_JOBS = 10
 _INTAKE_LIMIT = 10
@@ -156,6 +158,83 @@ class CIFixService:
         if reason:
             return IntakeResult(failure_id, "ignored", reason)
         return IntakeResult(failure_id, "accepted")
+
+    # ------------------------------------------------------------- manual/scan
+    async def ingest_run(self, repository: str, run_id: int) -> IntakeResult:
+        """Normalize and ingest one run by id (manual API/CLI path)."""
+        try:
+            repository = validate_repository(repository)
+        except ManualIntakeError as exc:
+            return IntakeResult("", "ignored", str(exc))
+        if not self._repository_allowed(repository):
+            return IntakeResult("", "ignored", "repository_not_allowed")
+        repo_payload = await self._provider.fetch_repository(repository)
+        run = await self._provider.fetch_run(repository, run_id)
+        failure = failure_from_api_run(repository, repo_payload, run)
+        return await self.ingest(failure, intake_decision(failure, self._config))
+
+    async def scan(
+        self, repository: str, *, lookback_minutes: int = 60, limit: int = 50
+    ) -> list[IntakeResult]:
+        """Scan recent default-branch failures (no-public-ingress fallback)."""
+        try:
+            repository = validate_repository(repository)
+        except ManualIntakeError as exc:
+            return [IntakeResult("", "ignored", str(exc))]
+        if not self._repository_allowed(repository):
+            return [IntakeResult("", "ignored", "repository_not_allowed")]
+        repo_payload = await self._provider.fetch_repository(repository)
+        default_branch = _optional_str(repo_payload.get("default_branch"))
+        if not default_branch:
+            return [IntakeResult("", "ignored", "default_branch_unknown")]
+        runs = await self._provider.list_runs_for_branch(repository, default_branch)
+        cutoff = utcnow() - timedelta(minutes=max(1, lookback_minutes))
+        results: list[IntakeResult] = []
+        for run in runs[: max(1, limit)]:
+            if not is_failure_conclusion(_optional_str(run.get("conclusion"))):
+                continue
+            created = run_created_at(run)
+            if created is not None and created < cutoff:
+                continue
+            failure = failure_from_api_run(repository, repo_payload, run)
+            results.append(await self.ingest(failure, intake_decision(failure, self._config)))
+        return results
+
+    async def retry(self, failure_id: str) -> bool | None:
+        """Queue a previously failed/ignored row again without resetting budgets."""
+        async with self._session_factory() as session:
+            repo = CiFailureRepo(session)
+            row = await repo.get(failure_id)
+            if row is None:
+                return None
+            retryable = {
+                CIFailureStatus.FAILED.value,
+                CIFailureStatus.FAILED_REMOTE_CI.value,
+                CIFailureStatus.IGNORED.value,
+            }
+            if row.status not in retryable:
+                return False
+            updated = await repo.update_fields(
+                failure_id,
+                from_statuses=[row.status],
+                status=CIFailureStatus.RECEIVED.value,
+                reason=None,
+                claimed_by=None,
+                claimed_at=None,
+            )
+            if updated:
+                await events.emit_event(
+                    session,
+                    project_id=f"ci-{failure_id}",
+                    event_type=events.CI_FAILURE_RECEIVED,
+                    payload={"manual_retry": True, "previous_status": row.status},
+                )
+            await session.commit()
+        return updated
+
+    def _repository_allowed(self, repository: str) -> bool:
+        target = repository.casefold()
+        return any(entry.casefold() == target for entry in self._config.allowed_repositories)
 
     # ------------------------------------------------------------------ worker
     async def process_pending(self, *, limit: int = _INTAKE_LIMIT) -> int:

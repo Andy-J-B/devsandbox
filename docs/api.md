@@ -25,6 +25,12 @@ Every `/v1` request requires:
 Authorization: Bearer $DEVSANDBOX_API_TOKEN
 ```
 
+The single exception is `POST /v1/ci/github/webhook`, which is exempt from
+bearer auth on that exact path and authenticates GitHub with
+`X-Hub-Signature-256` (HMAC-SHA256 over the raw body). It is also exempt from
+the expensive-endpoint rate limiter; a signature failure returns `401` before
+any row is written. Other CI routes still require the bearer token.
+
 During a deliberate rotation, tokens listed in
 `DEVSANDBOX_API__ADDITIONAL_TOKENS` (a JSON list) are also accepted. The
 scheme name is case-insensitive; malformed or non-ASCII credentials return
@@ -154,6 +160,24 @@ bundled nginx config disables proxy buffering for every `/stream` path.
 | `GET` | `/readyz` | Readiness (`200`/`503`) with `database` and `docker` checks. |
 | `GET` | `/metrics` | Prometheus exposition of HTTP/engine/project/task gauges (aggregate, id-free). |
 
+### CI failure repair
+
+These routes are present only when `ci_fix.enabled=true`; manual ingest and
+inspection return `503 ci_fix_disabled` otherwise. The webhook stays available
+and returns `200 {"status":"ignored","reason":"intake_disabled"}` without
+writing state, so a disabled instance never accepts a forged repair.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `POST` | `/ci/github/webhook` | Unauthenticated exact path; HMAC-authenticated `workflow_run` completed events. Returns `202 accepted`, `200 ignored` (policy/dedupe), `401` bad signature, `413` oversized body, or `422` malformed payload. Never fetches logs or creates a project. |
+| `POST` | `/ci/failures` | Bearer-auth manual ingest. Body `{repository, run_id?, lookback_minutes?}`. With `run_id` normalizes one run; without it scans recent default-branch failures. Returns `202` with `{results:[{failure_id,status,reason}]}`. |
+| `GET` | `/ci/failures` | List newest first; optional `status`, `repository`, `limit` (1–500). |
+| `GET` | `/ci/failures/{id}` | Bounded, redacted `diagnostics` plus project/PR/verification links. |
+| `POST` | `/ci/failures/{id}/retry` | Requeue a `failed`, `failed_remote_ci`, or `ignored` row. The hourly/commit budget is not reset; other states return `409`. |
+
+The worker runs in the server lifespan only when the engine is enabled. Disable
+the feature with `ci_fix.enabled=false`; see [ci-fix.md](ci-fix.md).
+
 ## Dependency injection
 
 Routes only use `AppContainer` (`api/container.py`): settings, a session
@@ -163,4 +187,6 @@ implementations for `serve`; tests inject fake services and still exercise the
 real repositories. The engine is started in the server lifespan and stopped
 gracefully on shutdown (`api/server.py`). When audit shipping is enabled, the
 same lifespan starts the shipper independently of the engine; see
-[audit.md](audit.md).
+[audit.md](audit.md). When `ci_fix.enabled=true`, bootstrap also resolves the
+GitHub token and webhook secret, builds the intake service/worker, and the
+lifespan starts the worker alongside the engine.

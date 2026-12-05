@@ -26,7 +26,7 @@ def _settings(**overrides: Any) -> DevSandboxSettings:
 
 def test_ci_fix_bootstrap_is_disabled_by_default(tmp_path) -> None:
     settings = DevSandboxSettings()
-    service, worker = _build_ci_fix(
+    service, worker, secret = _build_ci_fix(
         settings,
         cast(Any, object()),
         cast(ProjectService, object()),
@@ -36,14 +36,16 @@ def test_ci_fix_bootstrap_is_disabled_by_default(tmp_path) -> None:
 
     assert service is None
     assert worker is None
+    assert secret is None
 
 
 def test_ci_fix_bootstrap_builds_a_host_side_client_and_worker(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("CI_FIX_TOKEN", "github-token-value")
+    monkeypatch.setenv("CI_FIX_WEBHOOK_SECRET", "webhook-secret-value")
     settings = _settings(worker_interval_seconds=7)
     maker = cast(async_sessionmaker, object())
 
-    service, worker = _build_ci_fix(
+    service, worker, secret = _build_ci_fix(
         settings,
         maker,
         cast(ProjectService, object()),
@@ -53,5 +55,7 @@ def test_ci_fix_bootstrap_builds_a_host_side_client_and_worker(tmp_path, monkeyp
 
     assert service is not None
     assert worker is not None
+    assert secret is not None
+    assert secret.get_secret_value() == "webhook-secret-value"
     assert worker.service is service
     assert worker.interval_seconds == 7

@@ -69,6 +69,10 @@ class GitHubActionsClient:
         """Return one workflow run."""
         return await self._get_json(f"/repos/{_repo_path(repository)}/actions/runs/{run_id}")
 
+    async def fetch_repository(self, repository: str) -> dict[str, Any]:
+        """Return repository metadata (used for the default branch and clone URL)."""
+        return await self._get_json(f"/repos/{_repo_path(repository)}")
+
     async def list_jobs(self, repository: str, run_id: int) -> list[dict[str, Any]]:
         """Return the latest jobs for a workflow run (bounded to 100)."""
         payload = await self._get_json(
@@ -133,6 +137,19 @@ class GitHubActionsClient:
         payload = await self._get_json(
             f"/repos/{_repo_path(repository)}/actions/runs",
             params={"head_sha": sha, "per_page": 30},
+        )
+        runs = payload.get("workflow_runs")
+        if not isinstance(runs, list):
+            return []
+        return [run for run in runs if isinstance(run, dict)]
+
+    async def list_runs_for_branch(
+        self, repository: str, branch: str, *, per_page: int = 30
+    ) -> list[dict[str, Any]]:
+        """Return recent workflow runs for one branch (newest first)."""
+        payload = await self._get_json(
+            f"/repos/{_repo_path(repository)}/actions/runs",
+            params={"branch": branch, "per_page": max(1, min(per_page, 100))},
         )
         runs = payload.get("workflow_runs")
         if not isinstance(runs, list):

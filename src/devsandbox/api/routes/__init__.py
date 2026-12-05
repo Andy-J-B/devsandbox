@@ -2,4 +2,4 @@
 
 from __future__ import annotations
 
-__all__ = ["artifacts", "events", "plans", "projects", "reports", "system", "tasks"]
+__all__ = ["artifacts", "ci", "events", "plans", "projects", "reports", "system", "tasks"]

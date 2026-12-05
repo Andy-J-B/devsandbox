@@ -50,13 +50,36 @@ class FakeProvider:
             },
         ]
         self.fetch_run_calls = 0
+        self.run = {
+            "id": 12345,
+            "run_attempt": 1,
+            "name": "CI",
+            "path": ".github/workflows/ci.yml",
+            "event": "push",
+            "conclusion": "failure",
+            "head_branch": "main",
+            "head_sha": SHA,
+            "html_url": "https://github.com/acme/widgets/actions/runs/12345",
+            "head_repository": {"full_name": "acme/widgets"},
+            "created_at": utcnow().isoformat(),
+            "head_commit": {"message": "Break the health check"},
+        }
 
     async def fetch_run(self, repository: str, run_id: int) -> dict[str, Any]:
         self.fetch_run_calls += 1
+        return dict(self.run, id=run_id)
+
+    async def fetch_repository(self, repository: str) -> dict[str, Any]:
         return {
-            "html_url": f"https://github.com/{repository}/actions/runs/{run_id}",
-            "head_commit": {"message": "Break the health check"},
+            "full_name": repository,
+            "default_branch": "main",
+            "clone_url": f"https://github.com/{repository}.git",
         }
+
+    async def list_runs_for_branch(
+        self, repository: str, branch: str, *, per_page: int = 30
+    ) -> list[dict[str, Any]]:
+        return [self.run]
 
     async def list_jobs(self, repository: str, run_id: int) -> list[dict[str, Any]]:
         return self.jobs
@@ -98,6 +121,8 @@ def _failure(
 
 
 def _ci_settings(settings: Any, **overrides: Any) -> Any:
+    overrides.setdefault("enabled", True)
+    overrides.setdefault("allowed_repositories", ["acme/widgets"])
     return settings.model_copy(update={"ci_fix": settings.ci_fix.model_copy(update=overrides)})
 
 
@@ -264,6 +289,33 @@ async def test_supervised_repair_waits_for_approval(db_engine, settings, tmp_pat
     assert row.status == CIFailureStatus.AWAITING_APPROVAL.value
     assert project is not None
     assert project.status == ProjectStatus.AWAITING_APPROVAL.value
+
+
+async def test_manual_ingest_and_scan_use_the_provider(db_engine, settings, tmp_path) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    settings = _ci_settings(settings, dry_run=True)
+    provider = FakeProvider()
+    service = _service(maker, settings, provider=provider, data_root=tmp_path)
+
+    accepted = await service.ingest_run("acme/widgets", 12345)
+    scanned = await service.scan("acme/widgets", lookback_minutes=60)
+
+    assert accepted.status == "accepted", accepted.reason
+    assert [item.status for item in scanned] == ["duplicate"]
+    assert scanned[0].failure_id == accepted.failure_id
+
+
+async def test_manual_ingest_rejects_unlisted_or_malformed_repositories(
+    db_engine, settings, tmp_path
+) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    service = _service(maker, settings, data_root=tmp_path)
+
+    unlisted = await service.ingest_run("evil/widgets", 12345)
+    malformed = await service.ingest_run("not-a-repo", 12345)
+
+    assert unlisted.reason == "repository_not_allowed"
+    assert malformed.status == "ignored"
 
 
 async def test_requeue_stale_returns_abandoned_claims(db_engine, settings, tmp_path) -> None:

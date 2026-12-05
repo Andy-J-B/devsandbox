@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import docker
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from ..agents.fake import FakeScriptAdapter
@@ -155,7 +156,7 @@ def _build_ci_fix(
     projects: ProjectService,
     policy: SecurityPolicy,
     data_root: Path,
-) -> tuple[CIFixService | None, CIFixWorker | None]:
+) -> tuple[CIFixService | None, CIFixWorker | None, SecretStr | None]:
     """Build CI repair intake when explicitly enabled by operator policy.
 
     Disabled is the default and leaves the webhook routes returning a
@@ -163,10 +164,12 @@ def _build_ci_fix(
     """
     config = settings.ci_fix
     if not config.enabled:
-        return None, None
-    if not config.token_ref:  # pragma: no cover - settings validator guards this
-        raise ValueError("ci_fix.token_ref is required when ci_fix is enabled")
-    token = SecretProvider(settings).resolve(config.token_ref)
+        return None, None, None
+    if not config.token_ref or not config.webhook_secret_ref:  # pragma: no cover
+        raise ValueError("ci_fix token and webhook secret refs are required when enabled")
+    secrets = SecretProvider(settings)
+    token = secrets.resolve(config.token_ref)
+    webhook_secret = secrets.resolve(config.webhook_secret_ref)
     provider = GitHubActionsClient(
         api_base=config.api_base,
         token=token.get_secret_value(),
@@ -184,7 +187,7 @@ def _build_ci_fix(
         data_root=data_root,
     )
     worker = CIFixWorker(service, interval_seconds=config.worker_interval_seconds)
-    return service, worker
+    return service, worker, webhook_secret
 
 
 def _make_agent(
@@ -316,7 +319,9 @@ def build_container(
     )
 
     audit_shipper = _build_audit_shipper(resolved, session_factory, data_root)
-    ci_fix, ci_worker = _build_ci_fix(resolved, session_factory, projects, policy, data_root)
+    ci_fix, ci_worker, ci_webhook_secret = _build_ci_fix(
+        resolved, session_factory, projects, policy, data_root
+    )
 
     return AppContainer(
         settings=resolved,
@@ -331,6 +336,7 @@ def build_container(
         audit_shipper=audit_shipper,
         ci_fix=ci_fix,
         ci_worker=ci_worker,
+        ci_webhook_secret=ci_webhook_secret,
         extra={"sql_engine": sql_engine, "sandbox": sandbox, "agent": agent},
     )
 

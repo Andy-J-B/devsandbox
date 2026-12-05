@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..audit.shipper import AuditShipper
@@ -64,6 +65,9 @@ class AppContainer:
     # disabled, so the API and engine start without a GitHub client.
     ci_fix: CIFixService | None = None
     ci_worker: CIFixWorker | None = None
+    # Resolved at startup so a missing webhook secret fails fast.  The raw
+    # value is never exposed by a route; routes compare signatures against it.
+    ci_webhook_secret: SecretStr | None = None
     version: str = "0.1.0"
     clock: Callable[[], datetime] = field(default=utcnow)
     extra: dict[str, Any] = field(default_factory=dict)
