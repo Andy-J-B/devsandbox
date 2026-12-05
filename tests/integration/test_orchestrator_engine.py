@@ -282,6 +282,32 @@ async def test_pull_request_is_created_after_successful_push(db_engine, settings
     assert payload["branch"] == "devsandbox/proj-1/staging"
 
 
+async def test_pull_request_uses_the_project_base_branch(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    clock = FakeClock()
+    await seed_project(maker, _remote_spec(), keys=["t-a"], base_branch="release/1.x")
+    agent = FakeAgentAdapter()
+    agent.queue_result(_result())
+    pull_requests = FakePullRequestManager()
+    engine = _engine(
+        maker,
+        _pull_request_settings(settings),
+        clock,
+        git=FakeGitManager(),
+        agent=agent,
+        pull_requests=pull_requests,
+    )
+
+    await engine.run_until_idle()
+
+    assert len(pull_requests.calls) == 1
+    assert pull_requests.calls[0].base_branch == "release/1.x"
+    async with maker() as session:
+        events = await EventRepo(session).list_for_project("proj-1", limit=100)
+    payload = next(event.payload_json for event in events if event.type == "pull_request.finished")
+    assert payload["base_branch"] == "release/1.x"
+
+
 async def test_pull_request_is_skipped_when_push_fails(db_engine, settings) -> None:
     maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
     clock = FakeClock()

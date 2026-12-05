@@ -63,9 +63,11 @@ Environment equivalents use the usual nested form, for example
    `security.allow_push` is set.
 2. Only if the push succeeded and `pull_requests.enabled` is set, it looks for
    an open PR/MR whose source branch is the staging branch.
-3. If none exists, it creates one against the project's main branch (or the
-   configured `base_branch`). Repeated calls — one per integrated task, or after
-   a restart — return the existing PR instead of creating duplicates.
+3. If none exists, it creates one against the project's `base_branch` when
+   set (CI repair records the failing run's base), then the configured
+   `pull_requests.base_branch`, then `main`. Repeated calls — one per
+   integrated task, or after a restart — return the existing PR instead of
+   creating duplicates.
 4. The attempt records a `pull_request.finished` audit event with
    `status` (`created`, `existing`, `skipped`, or `error`), provider, number,
    URL, source/target branch, and a redacted detail. A PR failure, timeout, or

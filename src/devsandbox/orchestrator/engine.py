@@ -1624,7 +1624,12 @@ class OrchestratorEngine:
         branch = repo.staging_branch or project.staging_branch
         if not branch:
             branch = f"devsandbox/{project_id}/staging"
-        base_branch = self.settings.pull_requests.base_branch or project.main_branch or "main"
+        base_branch = (
+            project.base_branch
+            or self.settings.pull_requests.base_branch
+            or project.main_branch
+            or "main"
+        )
         staging_commit: str | None = None
         try:
             staging_commit = await self.git.staging_head(repo)

@@ -142,6 +142,24 @@ async def test_init_from_file_url(manager: GitManagerImpl, tmp_path: Path) -> No
     assert (await _git("rev-parse", "main", cwd=repo.path)).strip()
 
 
+async def test_init_staging_from_a_commit_created_after_the_mirror(
+    manager: GitManagerImpl, tmp_path: Path
+) -> None:
+    """A CI repair pins an exact SHA that the original mirror did not contain."""
+    source_dir = tmp_path / "upstream"
+    await _commit_file(source_dir, "a.txt", "aaa\n", "add a")
+    repo = await _init_project(manager, "proj-6", RepoSource(path=str(source_dir)))
+    pinned = await _commit_file(source_dir, "b.txt", "bbb\n", "add b")
+
+    # Drop staging so the second init must rebuild it from the pinned commit.
+    await _git("update-ref", "-d", "refs/heads/devsandbox/proj-6/staging", cwd=repo.path)
+
+    repo = await _init_project(manager, "proj-6", RepoSource(path=str(source_dir), ref=pinned))
+
+    head = (await _git("rev-parse", "refs/heads/devsandbox/proj-6/staging", cwd=repo.path)).strip()
+    assert head == pinned
+
+
 async def test_init_idempotent(manager: GitManagerImpl, tmp_path: Path) -> None:
     source_dir = tmp_path / "upstream"
     await _commit_file(source_dir, "a.txt", "aaa\n", "add a")

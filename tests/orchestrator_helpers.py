@@ -46,6 +46,7 @@ async def seed_project(
     project_status: str = "executing",
     max_retries: int = 1,
     checks: list[CheckSpec] | None = None,
+    base_branch: str | None = None,
 ) -> tuple[ProjectModel, PlanModel, dict[str, TaskModel]]:
     """Persist a project/plan/task graph and return the rows."""
     keys = keys or ["t-a"]
@@ -62,6 +63,7 @@ async def seed_project(
             repo_source_json=spec.repo.model_dump_json(),
             repo_path=spec.repo.path,
             main_branch=spec.repo.ref,
+            base_branch=base_branch,
             staging_branch=f"devsandbox/{project_id}/staging",
             active_plan_id=plan_id,
         )

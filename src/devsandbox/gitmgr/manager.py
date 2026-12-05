@@ -205,6 +205,11 @@ def _iter_git_config_entries(text: str) -> Iterator[tuple[str, str | None]]:
             yield section, key
 
 
+def _is_full_sha(value: str) -> bool:
+    """Return whether ``value`` is a full git commit SHA."""
+    return len(value) == 40 and all(character in "0123456789abcdefABCDEF" for character in value)
+
+
 @dataclass(frozen=True)
 class IntegrationCandidate:
     """A prepared (but not yet committed) staging integration.
@@ -663,8 +668,24 @@ class GitManagerImpl:
             return lock
 
     async def _ensure_staging_branch(self, bare_path: Path, project_id: str, base_ref: str) -> None:
-        """Create ``devsandbox/<project>/staging`` from base_ref if missing."""
-        base_res = await run_git(["rev-parse", "--verify", base_ref], cwd=bare_path)
+        """Create ``devsandbox/<project>/staging`` from base_ref if missing.
+
+        CI repair pins a full commit SHA.  A mirror clone normally contains it,
+        but the fallback fetches the remote once before failing so an exact-SHA
+        repair does not depend on which refs the initial mirror happened to
+        advertise.
+        """
+        try:
+            base_res = await run_git(
+                ["rev-parse", "--verify", f"{base_ref}^{{commit}}"], cwd=bare_path
+            )
+        except GitCommandError:
+            if not _is_full_sha(base_ref):
+                raise
+            await self._fetch_remote_refs(bare_path)
+            base_res = await run_git(
+                ["rev-parse", "--verify", f"{base_ref}^{{commit}}"], cwd=bare_path
+            )
         base_commit = base_res.stdout.strip()
         staging_branch = f"{_BRANCH_PREFIX}/{project_id}/staging"
         staging_ref = f"refs/heads/{staging_branch}"
@@ -675,6 +696,14 @@ class GitManagerImpl:
         except GitCommandError:
             pass
         await run_git(["update-ref", staging_ref, base_commit], cwd=bare_path)
+
+    async def _fetch_remote_refs(self, bare_path: Path) -> None:
+        """Fetch ``origin`` once so an exact SHA can become resolvable."""
+        remotes = await run_git(["remote"], cwd=bare_path)
+        names = [line.strip() for line in remotes.stdout.splitlines() if line.strip()]
+        if "origin" not in names:
+            raise GitError("cannot resolve the pinned commit: no origin remote to fetch")
+        await run_git(["fetch", "--no-tags", "origin"], cwd=bare_path)
 
     async def _resolve_base_commit(self, repo: RepoHandle, base_ref: str) -> str | None:
         staging_head = await self.staging_head(repo)
