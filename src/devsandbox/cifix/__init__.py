@@ -34,6 +34,8 @@ from .normalize import (
     strip_ansi,
     truncate_text,
 )
+from .planner import RepairPlanner
+from .spec import build_repair_spec, command_checks
 from .webhook import (
     SUPPORTED_ACTIONS,
     SUPPORTED_EVENTS,
@@ -58,8 +60,11 @@ __all__ = [
     "GitHubActionsClient",
     "GitHubActionsError",
     "RepairDecision",
+    "RepairPlanner",
     "WebhookPayloadError",
+    "build_repair_spec",
     "classify_failure",
+    "command_checks",
     "compact_text",
     "error_signature",
     "extract_commands",

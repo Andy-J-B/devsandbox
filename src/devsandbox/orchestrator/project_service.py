@@ -106,8 +106,15 @@ class ProjectService:
         *,
         project_id: str | None = None,
         spec_yaml: str | None = None,
+        main_branch: str | None = None,
+        base_branch: str | None = None,
     ) -> ProjectModel:
-        """Validate and persist a project in ``LOADED``."""
+        """Validate and persist a project in ``LOADED``.
+
+        ``main_branch`` and ``base_branch`` let CI repair pin an exact commit
+        while keeping the real default branch as the staging/PR target.  Normal
+        callers omit both and keep the historical ``repo.ref`` behaviour.
+        """
         parsed = spec if isinstance(spec, ProjectSpec) else load_spec(spec)
         pid = project_id or new_project_id()
         async with self._session_factory() as session:
@@ -120,7 +127,8 @@ class ProjectService:
                 spec_hash=parsed.spec_hash,
                 spec_json=parsed.model_dump_json(),
                 repo_source_json=parsed.repo.model_dump_json(),
-                main_branch=parsed.repo.ref,
+                main_branch=main_branch or parsed.repo.ref,
+                base_branch=base_branch,
                 staging_branch=f"devsandbox/{pid}/staging",
             )
             await ProjectRepo(session, is_legal_project).create(project)
@@ -188,7 +196,7 @@ class ProjectService:
             raise
 
     # -------------------------------------------------------------------- plan
-    async def plan(self, project_id: str) -> Plan:
+    async def plan(self, project_id: str, *, planner: Planner | None = None) -> Plan:
         """Run the planner, activate (or queue for approval) the resulting plan."""
         project = await self._transition_project(
             project_id,
@@ -198,7 +206,7 @@ class ProjectService:
         )
         try:
             async with self._session_factory() as session:
-                service = self._plan_service(session)
+                service = self._plan_service(session, planner=planner)
                 plan = await service.create_plan(project_id)
                 await session.commit()
         except Exception:
@@ -677,10 +685,12 @@ class ProjectService:
         """Return the stored project spec."""
         return spec_from_project(await self._get_project(project_id))
 
-    def _plan_service(self, session: AsyncSession) -> PlanService:
+    def _plan_service(
+        self, session: AsyncSession, *, planner: Planner | None = None
+    ) -> PlanService:
         return PlanService(
             session,
-            self.planner,
+            planner or self.planner,
             self.policy,
             context_manager=self.context,
             settings=self.settings,
