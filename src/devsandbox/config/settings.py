@@ -372,6 +372,7 @@ class CIFixSettings(BaseModel):
     max_diagnostic_chars: int = 6_000
     max_webhook_bytes: int = 1_048_576
     requeue_stale_after_seconds: int = 900
+    worker_interval_seconds: int = 15
     verification_timeout_seconds: int = 3_600
     verification_poll_seconds: int = 60
     # Circuit breaker: pause repairs after this many consecutive remote-CI
@@ -479,6 +480,7 @@ class CIFixSettings(BaseModel):
         "max_diagnostic_chars",
         "max_webhook_bytes",
         "requeue_stale_after_seconds",
+        "worker_interval_seconds",
         "verification_timeout_seconds",
         "verification_poll_seconds",
     )

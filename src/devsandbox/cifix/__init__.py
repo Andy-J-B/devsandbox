@@ -35,6 +35,7 @@ from .normalize import (
     truncate_text,
 )
 from .planner import RepairPlanner
+from .service import CIFixService, CIFixWorker, IntakeResult
 from .spec import build_repair_spec, command_checks
 from .webhook import (
     SUPPORTED_ACTIONS,
@@ -54,11 +55,14 @@ __all__ = [
     "CIFailure",
     "CIFailureClass",
     "CIFailureStatus",
+    "CIFixService",
+    "CIFixWorker",
     "CIJob",
     "CIStep",
     "CIVerificationStatus",
     "GitHubActionsClient",
     "GitHubActionsError",
+    "IntakeResult",
     "RepairDecision",
     "RepairPlanner",
     "WebhookPayloadError",

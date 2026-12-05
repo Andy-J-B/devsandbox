@@ -21,6 +21,8 @@ from ..agents.secrets import SecretProvider
 from ..agents.usage import SqlUsageStore
 from ..audit.shipper import AuditShipper
 from ..audit.sinks import AuditSink, JsonlFileSink, WebhookSink
+from ..cifix.github import GitHubActionsClient
+from ..cifix.service import CIFixService, CIFixWorker
 from ..common.types import RepoHandle
 from ..config.policy import SecurityPolicy
 from ..config.settings import DevSandboxSettings, get_settings
@@ -145,6 +147,44 @@ def _build_audit_shipper(
         retry_backoff_seconds=audit.retry_backoff_seconds,
         max_payload_bytes=audit.max_payload_bytes,
     )
+
+
+def _build_ci_fix(
+    settings: DevSandboxSettings,
+    session_factory: async_sessionmaker[AsyncSession],
+    projects: ProjectService,
+    policy: SecurityPolicy,
+    data_root: Path,
+) -> tuple[CIFixService | None, CIFixWorker | None]:
+    """Build CI repair intake when explicitly enabled by operator policy.
+
+    Disabled is the default and leaves the webhook routes returning a
+    policy-ignore response without constructing any GitHub client.
+    """
+    config = settings.ci_fix
+    if not config.enabled:
+        return None, None
+    if not config.token_ref:  # pragma: no cover - settings validator guards this
+        raise ValueError("ci_fix.token_ref is required when ci_fix is enabled")
+    token = SecretProvider(settings).resolve(config.token_ref)
+    provider = GitHubActionsClient(
+        api_base=config.api_base,
+        token=token.get_secret_value(),
+        timeout=config.api_timeout_seconds,
+        max_log_bytes=config.max_log_bytes,
+        max_log_lines=config.max_log_lines,
+        redirect_hosts=config.log_redirect_hosts,
+    )
+    service = CIFixService(
+        session_factory,
+        projects=projects,
+        policy=policy,
+        settings=settings,
+        provider=provider,
+        data_root=data_root,
+    )
+    worker = CIFixWorker(service, interval_seconds=config.worker_interval_seconds)
+    return service, worker
 
 
 def _make_agent(
@@ -276,6 +316,7 @@ def build_container(
     )
 
     audit_shipper = _build_audit_shipper(resolved, session_factory, data_root)
+    ci_fix, ci_worker = _build_ci_fix(resolved, session_factory, projects, policy, data_root)
 
     return AppContainer(
         settings=resolved,
@@ -288,6 +329,8 @@ def build_container(
         storage=storage,
         docker_ping=_docker_ping,
         audit_shipper=audit_shipper,
+        ci_fix=ci_fix,
+        ci_worker=ci_worker,
         extra={"sql_engine": sql_engine, "sandbox": sandbox, "agent": agent},
     )
 

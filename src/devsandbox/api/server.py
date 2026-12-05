@@ -37,6 +37,7 @@ async def _engine_lifespan(app: FastAPI) -> AsyncIterator[None]:
     task: asyncio.Task[None] | None = None
     if runner is not None and _engine_enabled(container):
         task = asyncio.create_task(_run_engine(runner), name="devsandbox-engine")
+    ci_task = _start_ci_worker(container)
     audit_task = _start_audit_shipper(container)
     try:
         yield
@@ -47,6 +48,14 @@ async def _engine_lifespan(app: FastAPI) -> AsyncIterator[None]:
             shipper = getattr(container, "audit_shipper", None) if container is not None else None
             if shipper is not None:
                 await shipper.aclose()
+        if ci_task is not None:
+            _stop_ci_worker(container)
+            try:
+                await asyncio.wait_for(ci_task, timeout=30.0)
+            except TimeoutError:
+                _log.warning("ci-fix worker did not stop within 30s; cancelling")
+                ci_task.cancel()
+                await asyncio.gather(ci_task, return_exceptions=True)
         if task is not None:
             request_shutdown = getattr(engine, "request_shutdown", None)
             if request_shutdown is not None:
@@ -57,6 +66,36 @@ async def _engine_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 _log.warning("engine did not stop within 60s; cancelling")
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+
+
+def _start_ci_worker(container: AppContainer | None) -> asyncio.Task[None] | None:
+    """Run CI intake only when the engine is present and the feature is on."""
+    if container is None or not _engine_enabled(container):
+        return None
+    worker = getattr(container, "ci_worker", None)
+    if worker is None:
+        return None
+    return asyncio.create_task(_run_ci_worker(worker), name="devsandbox-ci-fix")
+
+
+def _stop_ci_worker(container: AppContainer | None) -> None:
+    worker = getattr(container, "ci_worker", None) if container is not None else None
+    if worker is not None:
+        worker.request_shutdown()
+
+
+async def _run_ci_worker(worker: Any) -> None:
+    """Run the CI worker, logging failures instead of losing the task."""
+    try:
+        await worker.run_forever()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # pragma: no cover - rare startup/runtime failure
+        _log.error(
+            "ci-fix worker stopped unexpectedly",
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
 
 
 def _start_audit_shipper(container: AppContainer | None) -> asyncio.Task[None] | None:

@@ -79,7 +79,8 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
   - Limits: `max_repairs_per_hour`, `max_repairs_per_commit`, `max_attempts`
     (including one bounded continuation), `max_log_bytes`, `max_log_lines`,
     `max_diagnostic_chars`, `max_webhook_bytes`,
-    `requeue_stale_after_seconds`, `verification_timeout_seconds`,
+    `requeue_stale_after_seconds`, `worker_interval_seconds`,
+    `verification_timeout_seconds`,
     `verification_poll_seconds`, `max_consecutive_failures`,
     `circuit_breaker_cooldown_seconds`, `api_timeout_seconds`.
   - `log_redirect_hosts` allowlists the single redirect GitHub job logs may

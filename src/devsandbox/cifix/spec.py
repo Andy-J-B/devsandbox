@@ -103,12 +103,12 @@ def _description(failure: CIFailure, diagnostics: CIDiagnostics) -> str:
     return _redact(
         f"Autonomous repair of GitHub Actions run {failure.run_id} "
         f"({failure.workflow_name}) on {failure.repository} at {failure.head_sha}. "
-        f"Failed jobs: {jobs}. Run: {failure.run_url}"
+        f"Failed jobs: {jobs}. Run: {diagnostics.run_url}"
     )[:2000]
 
 
 def _requirements(failure: CIFailure, diagnostics: CIDiagnostics) -> list[str]:
-    items: list[str] = [f"Investigate and fix the failure from {failure.run_url}"]
+    items: list[str] = [f"Investigate and fix the failure from {diagnostics.run_url}"]
     for job in diagnostics.jobs[:5]:
         failed_steps = [
             step.name
