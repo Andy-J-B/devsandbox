@@ -75,6 +75,20 @@ Environment equivalents use the usual nested form, for example
 5. A later integration retries push and PR creation; the existing-branch lookup
    makes that idempotent.
 
+### Draft and ready-for-review
+
+`pull_requests.draft=true` creates every PR/MR as a draft (GitHub
+`draft: true`; GitLab `Draft:` title prefix). A draft never merges
+automatically. `PullRequestService.mark_ready(spec, number)` clears the draft
+flag only after independent remote-CI verification:
+
+- GitHub: `PATCH /repos/{owner}/{repo}/pulls/{number}` with `{"draft": false}`.
+- GitLab: `PUT /projects/{path}/merge_requests/{iid}` with the title's
+  `Draft:`/`WIP:` prefix removed.
+
+Both operations use the same policy gates, provider detection, and secret
+resolution as creation; failures are returned (redacted) and never merge.
+
 Operators can trigger the same idempotent path explicitly:
 
 ```bash

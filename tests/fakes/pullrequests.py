@@ -10,12 +10,20 @@ class FakePullRequestManager:
 
     def __init__(self) -> None:
         self.calls: list[PullRequestSpec] = []
+        self.ready_calls: list[tuple[PullRequestSpec, int]] = []
         self.result = PullRequestResult(
             status="created",
             provider="github",
             number=7,
             url="https://github.com/acme/project/pull/7",
             detail="pull/merge request created",
+        )
+        self.ready_result = PullRequestResult(
+            status="ready",
+            provider="github",
+            number=7,
+            url="https://github.com/acme/project/pull/7",
+            detail="pull/merge request marked ready for review",
         )
         self.error: BaseException | None = None
 
@@ -24,3 +32,9 @@ class FakePullRequestManager:
         if self.error is not None:
             raise self.error
         return self.result
+
+    async def mark_ready(self, spec: PullRequestSpec, number: int) -> PullRequestResult:
+        self.ready_calls.append((spec, number))
+        if self.error is not None:
+            raise self.error
+        return self.ready_result

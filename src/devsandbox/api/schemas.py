@@ -119,7 +119,7 @@ class TaskPauseResponse(BaseModel):
 class PullRequestResponse(BaseModel):
     """Result of the idempotent pull/merge request endpoint."""
 
-    status: Literal["created", "existing", "skipped", "error"]
+    status: Literal["created", "existing", "ready", "skipped", "error"]
     provider: str = ""
     number: int | None = None
     url: str | None = None
