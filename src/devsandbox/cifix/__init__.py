@@ -6,6 +6,7 @@ events, while the worker owns log fetches, project creation, and verification.
 
 from __future__ import annotations
 
+from .github import GitHubActionsClient, GitHubActionsError
 from .models import (
     CIDiagnostics,
     CIFailure,
@@ -33,9 +34,20 @@ from .normalize import (
     strip_ansi,
     truncate_text,
 )
+from .webhook import (
+    SUPPORTED_ACTIONS,
+    SUPPORTED_EVENTS,
+    WebhookPayloadError,
+    intake_decision,
+    parse_workflow_run,
+    verify_signature,
+    webhook_action,
+)
 
 __all__ = [
     "FAILURE_CONCLUSIONS",
+    "SUPPORTED_ACTIONS",
+    "SUPPORTED_EVENTS",
     "CIDiagnostics",
     "CIFailure",
     "CIFailureClass",
@@ -43,7 +55,10 @@ __all__ = [
     "CIJob",
     "CIStep",
     "CIVerificationStatus",
+    "GitHubActionsClient",
+    "GitHubActionsError",
     "RepairDecision",
+    "WebhookPayloadError",
     "classify_failure",
     "compact_text",
     "error_signature",
@@ -51,11 +66,15 @@ __all__ = [
     "extract_error_excerpt",
     "extract_exit_codes",
     "fingerprint_failure",
+    "intake_decision",
     "is_failure_conclusion",
     "normalize_log",
     "normalize_text",
     "parse_github_time",
+    "parse_workflow_run",
     "redact_and_cap",
     "strip_ansi",
     "truncate_text",
+    "verify_signature",
+    "webhook_action",
 ]
