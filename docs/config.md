@@ -82,7 +82,10 @@ and `DEVSANDBOX_AGENT__BASE_URL=http://host.docker.internal:11434/v1`.
     `requeue_stale_after_seconds`, `worker_interval_seconds`,
     `verification_timeout_seconds`,
     `verification_poll_seconds`, `max_consecutive_failures`,
-    `circuit_breaker_cooldown_seconds`, `api_timeout_seconds`.
+    `circuit_breaker_cooldown_seconds`, `api_timeout_seconds`. The
+    circuit-breaker fields and `verification_poll_seconds` are reserved; the
+    current release enforces the hourly, per-commit, and repair-depth limits and
+    polls on `worker_interval_seconds`.
   - `log_redirect_hosts` allowlists the single redirect GitHub job logs may
     follow; the client always drops `Authorization` on the redirect.
   - The CI token is host-side only and never reaches an agent container,

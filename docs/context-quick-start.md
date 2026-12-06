@@ -5,7 +5,7 @@ agent (or human) about to change DevSandbox. It is a map, not the specification:
 follow the links for depth and read only what the task needs. When this file
 disagrees with code, code wins — update this file in the same change.
 
-> **Current state:** the MVP described by plans 01–11 is implemented. Treat
+> **Current state:** the MVP described by plans 01–13 is implemented. Treat
 > `plans/` as the design record (some details are superseded by code); use
 > `plans/TODO.md` and recent commits for current work.
 
@@ -41,6 +41,11 @@ to `main`. Push is off by default; when explicitly enabled, only
 `devsandbox/*` branches are pushed and `main` is always refused. Opt-in pull
 request creation can then open a GitHub/GitLab PR/MR for the staging branch,
 which a human still reviews and merges.
+
+The optional CI repair intake (plan 13) feeds a signed GitHub Actions
+`workflow_run` failure into the same project/validation flow, pinned to the
+exact failing commit. It opens a draft PR and marks it ready only after the
+repository's CI passes on the staging SHA; see [ci-fix.md](ci-fix.md).
 
 Core nouns:
 
@@ -141,6 +146,7 @@ automatic execution but can be re-opened by an explicit user action or replan.
 | `sandbox/` | Docker isolation, resource limits, logs, orphan reaping | `sandbox/manager.py` (`_build_container_kwargs`) |
 | `gitmgr/` | Bare mirror, workspaces, change collection, staging integration, push guard | `gitmgr/manager.py` |
 | `pullrequests/` | Policy-gated, idempotent GitHub/GitLab PR/MR creation | `pullrequests/service.py`, `pullrequests/providers.py` |
+| `cifix/` | Signed CI intake, GitHub Actions evidence, repair spec/planner, remote verification | `cifix/service.py`, `cifix/planner.py` |
 | `context/` | Read-only repo analysis, artifacts, task context bundles | `context/manager.py` |
 | `planner/` | Deterministic/LLM planning, DAG validation, replans | `planner/service.py`, `planner/validate.py` |
 | `scheduler/` | Concurrency, pressure, fairness, retry/backoff decisions | `scheduler/scheduler.py` |

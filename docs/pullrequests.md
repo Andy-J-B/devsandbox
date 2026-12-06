@@ -88,6 +88,9 @@ flag only after independent remote-CI verification:
 
 Both operations use the same policy gates, provider detection, and secret
 resolution as creation; failures are returned (redacted) and never merge.
+After a CI repair passes remote verification, `PullRequestService.comment(spec,
+number, body)` posts a deterministic, redacted comment with the original and
+verification run URLs (GitHub issue comment, GitLab MR note).
 
 Operators can trigger the same idempotent path explicitly:
 
