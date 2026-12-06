@@ -76,6 +76,18 @@ class PullRequestService:
         result = await client.mark_ready(target.remote, prepared, number)
         return self._redact_result(result)
 
+    async def comment(self, spec: PullRequestSpec, number: int, body: str) -> PullRequestResult:
+        """Post a deterministic, redacted comment on an open PR/MR."""
+        if number <= 0:
+            return PullRequestResult(status="error", detail="invalid pull request number")
+        target = await self._prepare(spec)
+        if isinstance(target, PullRequestResult):
+            return target
+        clean = get_redactor().redact_text(body)[:4_000]
+        client = self._client(target)
+        result = await client.comment(target.remote, spec, number, clean)
+        return self._redact_result(result)
+
     async def _prepare(self, spec: PullRequestSpec) -> _Target | PullRequestResult:
         """Apply policy gates and resolve provider/credentials, or return why not."""
         config = self._settings.pull_requests

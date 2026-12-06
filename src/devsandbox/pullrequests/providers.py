@@ -186,6 +186,45 @@ class GitHubPullRequests:
                 detail="pull request marked ready for review",
             )
 
+    async def comment(
+        self, remote: RemoteRepository, spec: PullRequestSpec, number: int, body: str
+    ) -> PullRequestResult:
+        """Post a deterministic comment on a pull request."""
+        repo_path = quote(remote.path, safe="/")
+        async with httpx.AsyncClient(
+            headers=self._headers,
+            timeout=self._timeout,
+            transport=self._transport,
+            follow_redirects=False,
+        ) as client:
+            try:
+                response = await client.post(
+                    f"{self._api_base}/repos/{repo_path}/issues/{number}/comments",
+                    json={"body": body},
+                )
+            except httpx.HTTPError as exc:
+                return PullRequestResult(
+                    status="error",
+                    provider=self.provider,
+                    number=number,
+                    detail=_redact(f"github request failed: {type(exc).__name__}: {exc}"),
+                )
+            if response.status_code >= 400:
+                return PullRequestResult(
+                    status="error",
+                    provider=self.provider,
+                    number=number,
+                    detail=_error_detail("github", response),
+                )
+            data = _json_object(response)
+            return PullRequestResult(
+                status="commented",
+                provider=self.provider,
+                number=number,
+                url=_optional_str(data.get("html_url")),
+                detail="pull request comment posted",
+            )
+
     async def _find_open(
         self,
         client: httpx.AsyncClient,
@@ -338,6 +377,43 @@ class GitLabPullRequests:
                 number=_optional_int(data.get("iid")) or number,
                 url=_optional_str(data.get("web_url")),
                 detail="merge request marked ready for review",
+            )
+
+    async def comment(
+        self, remote: RemoteRepository, spec: PullRequestSpec, number: int, body: str
+    ) -> PullRequestResult:
+        """Post a deterministic note on a merge request."""
+        project_id = quote(remote.path, safe="")
+        async with httpx.AsyncClient(
+            headers=self._headers,
+            timeout=self._timeout,
+            transport=self._transport,
+            follow_redirects=False,
+        ) as client:
+            try:
+                response = await client.post(
+                    f"{self._api_base}/projects/{project_id}/merge_requests/{number}/notes",
+                    json={"body": body},
+                )
+            except httpx.HTTPError as exc:
+                return PullRequestResult(
+                    status="error",
+                    provider=self.provider,
+                    number=number,
+                    detail=_redact(f"gitlab request failed: {type(exc).__name__}: {exc}"),
+                )
+            if response.status_code >= 400:
+                return PullRequestResult(
+                    status="error",
+                    provider=self.provider,
+                    number=number,
+                    detail=_error_detail("gitlab", response),
+                )
+            return PullRequestResult(
+                status="commented",
+                provider=self.provider,
+                number=number,
+                detail="merge request note posted",
             )
 
     async def _find_open(

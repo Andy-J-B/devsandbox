@@ -56,6 +56,9 @@ CI_FAILURE_IGNORED = "ci.failure_ignored"
 CI_FAILURE_READY = "ci.failure_ready"
 CI_REPAIR_STARTED = "ci.repair_started"
 CI_MODE_DOWNGRADED = "ci.mode_downgraded"
+CI_VERIFICATION_STARTED = "ci.verification_started"
+CI_VERIFICATION_PASSED = "ci.verification_passed"
+CI_VERIFICATION_FAILED = "ci.verification_failed"
 
 # Scheduling / safety / recovery
 SCHEDULE_DECISION = "SCHEDULE_DECISION"
@@ -122,6 +125,9 @@ __all__ = [
     "CI_FAILURE_RECEIVED",
     "CI_MODE_DOWNGRADED",
     "CI_REPAIR_STARTED",
+    "CI_VERIFICATION_FAILED",
+    "CI_VERIFICATION_PASSED",
+    "CI_VERIFICATION_STARTED",
     "DEPENDENTS_BLOCKED",
     "ENGINE_STARTED",
     "ENGINE_STOPPED",

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from tests.fakes.context import FakeContextManager
 from tests.fakes.gitmgr import FakeGitManager
 from tests.fakes.planner import FakePlanner
+from tests.fakes.pullrequests import FakePullRequestManager
 
 from devsandbox.cifix.models import CIFailure, CIFailureStatus, RepairDecision
 from devsandbox.cifix.service import CIFixService
@@ -50,6 +51,7 @@ class FakeProvider:
             },
         ]
         self.fetch_run_calls = 0
+        self.sha_runs: list[dict[str, Any]] = []
         self.run = {
             "id": 12345,
             "run_attempt": 1,
@@ -88,7 +90,7 @@ class FakeProvider:
         return self.logs.get(job_id, "")
 
     async def list_runs_for_sha(self, repository: str, sha: str) -> list[dict[str, Any]]:
-        return []
+        return list(self.sha_runs)
 
     async def list_check_runs(self, repository: str, sha: str) -> list[dict[str, Any]]:
         return []
@@ -133,11 +135,14 @@ def _service(
     provider: FakeProvider | None = None,
     projects: ProjectService | None = None,
     data_root=None,
+    git: FakeGitManager | None = None,
+    pull_requests: FakePullRequestManager | None = None,
 ) -> CIFixService:
+    git = git or FakeGitManager()
     if projects is None:
         projects = ProjectService(
             maker,
-            git=FakeGitManager(),
+            git=git,
             context=FakeContextManager(),
             planner=FakePlanner(),
             policy=SecurityPolicy(settings),
@@ -150,6 +155,8 @@ def _service(
         settings=settings,
         provider=provider or FakeProvider(),
         data_root=data_root,
+        git=git,
+        pull_requests=pull_requests,
     )
 
 
@@ -340,3 +347,151 @@ async def test_requeue_stale_returns_abandoned_claims(db_engine, settings, tmp_p
     assert row is not None
     assert row.status == CIFailureStatus.RECEIVED.value
     assert row.claimed_by is None
+
+
+VERIFY_SHA = "c" * 40
+
+
+def _verification_failure(
+    *, project_id: str, run_id: int = 999, conclusion: str = "failure"
+) -> CIFailure:
+    return CIFailure(
+        repository="acme/widgets",
+        repo_url="https://github.com/acme/widgets.git",
+        head_repository="acme/widgets",
+        run_id=run_id,
+        workflow_name="CI",
+        workflow_path=".github/workflows/ci.yml",
+        event="push",
+        conclusion=conclusion,
+        head_branch=f"devsandbox/{project_id}/staging",
+        head_sha=VERIFY_SHA,
+        base_branch="main",
+        default_branch="main",
+        run_url=f"https://github.com/acme/widgets/actions/runs/{run_id}",
+    )
+
+
+async def test_verified_repair_marks_the_draft_pr_ready(db_engine, settings, tmp_path) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    provider = FakeProvider()
+    provider.sha_runs = [
+        {
+            "id": 999,
+            "head_sha": VERIFY_SHA,
+            "conclusion": "success",
+            "html_url": "https://github.com/acme/widgets/actions/runs/999",
+        }
+    ]
+    pull_requests = FakePullRequestManager()
+    pull_requests.result = pull_requests.result.model_copy(
+        update={"url": "https://github.com/acme/widgets/pull/9"}
+    )
+    git = FakeGitManager()
+    service = _service(
+        maker,
+        settings,
+        provider=provider,
+        data_root=tmp_path,
+        git=git,
+        pull_requests=pull_requests,
+    )
+
+    accepted = await service.ingest(_failure(), RepairDecision(action="repair"))
+    assert await service.process_one(accepted.failure_id) is True
+    project_id = f"ci-{accepted.failure_id}"
+    async with maker() as session:
+        await ProjectRepo(session).transition(
+            project_id,
+            [ProjectStatus.EXECUTING],
+            ProjectStatus.COMPLETED,
+            "test repair finished",
+        )
+        await session.commit()
+    git.staging_heads[project_id] = [VERIFY_SHA]
+
+    assert await service.verify_pending() >= 1
+
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(accepted.failure_id)
+    assert row is not None
+    assert row.verification_sha == VERIFY_SHA
+    assert row.verification_status == "passed"
+    assert row.status == CIFailureStatus.COMPLETED.value
+    assert row.reason is None
+    assert row.pr_url == "https://github.com/acme/widgets/pull/9"
+    assert row.pr_ready_at is not None
+    assert pull_requests.ready_calls and pull_requests.ready_calls[0][1] == 9
+    assert pull_requests.comments
+    assert VERIFY_SHA in pull_requests.comments[0][2]
+
+
+async def test_remote_ci_failure_is_terminal_when_continuation_is_disabled(
+    db_engine, settings, tmp_path
+) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    service = _service(
+        maker,
+        _ci_settings(settings, max_attempts=1),
+        data_root=tmp_path,
+    )
+    accepted = await service.ingest(_failure(), RepairDecision(action="repair"))
+    assert await service.process_one(accepted.failure_id) is True
+    project_id = f"ci-{accepted.failure_id}"
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(accepted.failure_id)
+        assert row is not None
+        await CiFailureRepo(session).update_fields(
+            row.id, verification_sha=VERIFY_SHA, verification_status="pending"
+        )
+        await session.commit()
+
+    result = await service.handle_verification_webhook(_verification_failure(project_id=project_id))
+
+    assert result is not None
+    assert result.status == "accepted"
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(accepted.failure_id)
+    assert row is not None
+    assert row.status == CIFailureStatus.FAILED_REMOTE_CI.value
+    assert row.verification_status == "failed"
+    assert row.verification_attempts == 1
+    assert row.reason == "remote_ci_failed"
+
+
+async def test_remote_ci_failure_starts_one_continuation_repair(
+    db_engine, settings, tmp_path
+) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    service = _service(
+        maker,
+        _ci_settings(settings, max_attempts=2),
+        data_root=tmp_path,
+    )
+    accepted = await service.ingest(_failure(), RepairDecision(action="repair"))
+    assert await service.process_one(accepted.failure_id) is True
+    project_id = f"ci-{accepted.failure_id}"
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(accepted.failure_id)
+        assert row is not None
+        await CiFailureRepo(session).update_fields(
+            row.id, verification_sha=VERIFY_SHA, verification_status="pending"
+        )
+        await session.commit()
+
+    result = await service.handle_verification_webhook(_verification_failure(project_id=project_id))
+
+    assert result is not None
+    assert result.status == "accepted"
+    continuation_id = f"ci-{accepted.failure_id}-r2"
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(accepted.failure_id)
+        project = await ProjectRepo(session).get(continuation_id)
+    assert row is not None
+    assert row.project_id == continuation_id
+    assert row.repair_depth == 1
+    assert row.status == CIFailureStatus.REPAIRING.value
+    assert row.verification_status is None
+    assert row.verification_sha is None
+    assert project is not None
+    assert project.status == ProjectStatus.EXECUTING.value

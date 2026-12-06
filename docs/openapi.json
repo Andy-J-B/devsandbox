@@ -2427,6 +2427,7 @@
               "created",
               "existing",
               "ready",
+              "commented",
               "skipped",
               "error"
             ],

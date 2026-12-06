@@ -23,7 +23,7 @@ class PullRequestSpec(BaseModel):
 class PullRequestResult(BaseModel):
     """Outcome of an idempotent pull/merge request attempt."""
 
-    status: Literal["created", "existing", "ready", "skipped", "error"] = "skipped"
+    status: Literal["created", "existing", "ready", "commented", "skipped", "error"] = "skipped"
     provider: str = ""
     number: int | None = None
     url: str | None = None
@@ -43,3 +43,5 @@ class PullRequestManager(Protocol):
     async def ensure_pull_request(self, spec: PullRequestSpec) -> PullRequestResult: ...
 
     async def mark_ready(self, spec: PullRequestSpec, number: int) -> PullRequestResult: ...
+
+    async def comment(self, spec: PullRequestSpec, number: int, body: str) -> PullRequestResult: ...

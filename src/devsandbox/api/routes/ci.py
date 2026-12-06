@@ -152,6 +152,16 @@ async def github_webhook(request: Request) -> JSONResponse:
     except WebhookPayloadError as exc:
         raise ApiError(422, "invalid_payload", str(exc)) from exc
 
+    verification = await container.ci_fix.handle_verification_webhook(failure)
+    if verification is not None:
+        status_code = 202 if verification.status == "accepted" else 200
+        return JSONResponse(
+            status_code=status_code,
+            content=_result(
+                verification.failure_id, verification.status, verification.reason
+            ).model_dump(),
+        )
+
     if not is_failure_conclusion(failure.conclusion):
         return JSONResponse(
             status_code=200,

@@ -11,6 +11,7 @@ class FakePullRequestManager:
     def __init__(self) -> None:
         self.calls: list[PullRequestSpec] = []
         self.ready_calls: list[tuple[PullRequestSpec, int]] = []
+        self.comments: list[tuple[PullRequestSpec, int, str]] = []
         self.result = PullRequestResult(
             status="created",
             provider="github",
@@ -38,3 +39,12 @@ class FakePullRequestManager:
         if self.error is not None:
             raise self.error
         return self.ready_result
+
+    async def comment(self, spec: PullRequestSpec, number: int, body: str) -> PullRequestResult:
+        self.comments.append((spec, number, body))
+        return PullRequestResult(
+            status="commented",
+            provider="github",
+            number=number,
+            detail="comment posted",
+        )

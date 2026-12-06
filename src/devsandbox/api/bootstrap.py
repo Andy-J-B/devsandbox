@@ -31,6 +31,7 @@ from ..context.manager import ContextManagerImpl
 from ..context.store import ArtifactStore
 from ..db.models import ContextArtifactModel
 from ..db.repositories import ArtifactRepo
+from ..gitmgr.interfaces import GitManager
 from ..gitmgr.manager import GitManagerImpl
 from ..orchestrator.engine import OrchestratorEngine
 from ..orchestrator.models import OrchestratorConfig
@@ -40,6 +41,7 @@ from ..planner.models import FailureRecord as PlannerFailureRecord
 from ..planner.models import Plan
 from ..planner.service import PlanService
 from ..planner.templates import TemplatePlanner
+from ..pullrequests.interfaces import PullRequestManager
 from ..pullrequests.service import PullRequestService
 from ..sandbox.interfaces import SandboxManager
 from ..sandbox.manager import DockerSandboxManager
@@ -156,6 +158,8 @@ def _build_ci_fix(
     projects: ProjectService,
     policy: SecurityPolicy,
     data_root: Path,
+    git: GitManager,
+    pull_requests: PullRequestManager,
 ) -> tuple[CIFixService | None, CIFixWorker | None, SecretStr | None]:
     """Build CI repair intake when explicitly enabled by operator policy.
 
@@ -185,6 +189,8 @@ def _build_ci_fix(
         settings=settings,
         provider=provider,
         data_root=data_root,
+        git=git,
+        pull_requests=pull_requests,
     )
     worker = CIFixWorker(service, interval_seconds=config.worker_interval_seconds)
     return service, worker, webhook_secret
@@ -320,7 +326,7 @@ def build_container(
 
     audit_shipper = _build_audit_shipper(resolved, session_factory, data_root)
     ci_fix, ci_worker, ci_webhook_secret = _build_ci_fix(
-        resolved, session_factory, projects, policy, data_root
+        resolved, session_factory, projects, policy, data_root, git, pull_requests
     )
 
     return AppContainer(

@@ -335,3 +335,76 @@ async def test_disabled_intake_ignores_webhook_and_rejects_manual_ingest(db_engi
         )
         assert manual.status_code == 503
         assert manual.json()["error"]["code"] == "ci_fix_disabled"
+
+
+def _verification_payload(*, sha: str, run_id: int = 777) -> dict[str, Any]:
+    return {
+        "action": "completed",
+        "repository": {
+            "full_name": "acme/widgets",
+            "default_branch": "main",
+            "clone_url": "https://github.com/acme/widgets.git",
+        },
+        "workflow_run": {
+            "id": run_id,
+            "run_attempt": 1,
+            "name": "CI",
+            "path": ".github/workflows/ci.yml",
+            "event": "push",
+            "conclusion": "success",
+            "head_branch": "devsandbox/ci-proj/staging",
+            "head_sha": sha,
+            "html_url": f"https://github.com/acme/widgets/actions/runs/{run_id}",
+            "head_repository": {"full_name": "acme/widgets"},
+        },
+    }
+
+
+async def test_webhook_correlates_a_repair_branch_by_exact_sha(ci_api) -> None:
+    client, _, maker, _ = ci_api
+    manual = await client.post(
+        "/v1/ci/failures",
+        json={"repository": "acme/widgets", "run_id": 12345},
+        headers=HEADERS,
+    )
+    failure_id = manual.json()["results"][0]["failure_id"]
+    verify_sha = "c" * 40
+    async with maker() as session:
+        await CiFailureRepo(session).update_fields(
+            failure_id,
+            verification_sha=verify_sha,
+            verification_status="pending",
+        )
+        await session.commit()
+
+    body = json.dumps(_verification_payload(sha=verify_sha)).encode()
+    response = await client.post(
+        "/v1/ci/github/webhook", content=body, headers=_webhook_headers(body)
+    )
+
+    assert response.status_code == 202, response.text
+    assert response.json()["failure_id"] == failure_id
+    async with maker() as session:
+        row = await CiFailureRepo(session).get(failure_id)
+        unrelated = await CiFailureRepo(session).get_by_run(
+            provider="github", repository="acme/widgets", run_id=777, run_attempt=1
+        )
+    assert row is not None
+    assert row.verification_status == "running"
+    assert row.verification_run_id == 777
+    assert unrelated is None
+
+
+async def test_webhook_ignores_unmatched_repair_branch_runs(ci_api) -> None:
+    client, _, maker, _ = ci_api
+    body = json.dumps(_verification_payload(sha="d" * 40)).encode()
+
+    response = await client.post(
+        "/v1/ci/github/webhook", content=body, headers=_webhook_headers(body)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reason"] == "verification_no_match"
+    async with maker() as session:
+        rows = await CiFailureRepo(session).list_failures()
+    assert rows == []

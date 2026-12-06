@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import re
 import socket
 import uuid
 from dataclasses import dataclass
@@ -18,11 +20,14 @@ from ..common.time import utcnow
 from ..common.types import ProjectStatus
 from ..config.policy import SecurityPolicy
 from ..config.settings import DevSandboxSettings
-from ..db.models import CiFailureModel
+from ..db.models import CiFailureModel, ProjectModel
 from ..db.repositories import CiFailureRepo, ProjectRepo
+from ..gitmgr.interfaces import GitManager
 from ..orchestrator import events
 from ..orchestrator.project_service import ProjectService
+from ..orchestrator.support import repo_handle_for_project
 from ..planner.models import PlanStatus
+from ..pullrequests.interfaces import PullRequestManager, PullRequestSpec
 from .interfaces import CIActionsProvider
 from .manual import ManualIntakeError, failure_from_api_run, run_created_at, validate_repository
 from .models import (
@@ -31,6 +36,7 @@ from .models import (
     CIFailureStatus,
     CIJob,
     CIStep,
+    CIVerificationStatus,
     RepairDecision,
 )
 from .normalize import (
@@ -88,6 +94,8 @@ class CIFixService:
         provider: CIActionsProvider,
         data_root: str | Path | None = None,
         worker_id: str | None = None,
+        git: GitManager | None = None,
+        pull_requests: PullRequestManager | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._projects = projects
@@ -96,6 +104,8 @@ class CIFixService:
         self._config = settings.ci_fix
         self._provider = provider
         self._data_root = Path(data_root or settings.data_root)
+        self._git = git
+        self._pull_requests = pull_requests
         self.worker_id = worker_id or f"{socket.gethostname()}:{uuid.uuid4().hex[:8]}"
 
     # ------------------------------------------------------------------ ingest
@@ -236,6 +246,336 @@ class CIFixService:
         target = repository.casefold()
         return any(entry.casefold() == target for entry in self._config.allowed_repositories)
 
+    # ------------------------------------------------------------- verification
+    async def verify_pending(self) -> int:
+        """Start verification for finished repairs and poll active checks."""
+        async with self._session_factory() as session:
+            rows = await CiFailureRepo(session).list_failures(
+                statuses=[CIFailureStatus.REPAIRING.value], limit=100
+            )
+        acted = 0
+        for row in rows:
+            if row.verification_status is None:
+                if await self._start_verification(row):
+                    acted += 1
+            elif await self._evaluate_verification(row):
+                acted += 1
+        return acted
+
+    async def handle_verification_webhook(self, failure: CIFailure) -> IntakeResult | None:
+        """Correlate a ``devsandbox/*`` workflow run with its repair row.
+
+        Returns ``None`` for events that are not verification attempts, so the
+        caller can fall through to normal intake policy.
+        """
+        if not failure.head_branch.startswith("devsandbox/"):
+            return None
+        if not self._repository_allowed(failure.repository):
+            return IntakeResult("", "ignored", "repository_not_allowed")
+        async with self._session_factory() as session:
+            rows = await CiFailureRepo(session).list_verification_candidates(
+                repository=failure.repository, sha=failure.head_sha
+            )
+        if not rows:
+            return IntakeResult("", "ignored", "verification_no_match")
+        row = rows[0]
+        await self._set_fields(
+            row.id,
+            verification_status=CIVerificationStatus.RUNNING.value,
+            verification_run_id=failure.run_id,
+            verification_conclusion=failure.conclusion,
+        )
+        fresh = await self._get_row(row.id)
+        if fresh is None:  # pragma: no cover - concurrent deletion
+            return IntakeResult(row.id, "ignored", "row_deleted")
+        run = {
+            "id": failure.run_id,
+            "name": failure.workflow_name,
+            "path": failure.workflow_path,
+            "event": failure.event,
+            "conclusion": failure.conclusion,
+            "html_url": failure.run_url,
+        }
+        if is_failure_conclusion(failure.conclusion):
+            await self._fail_verification(fresh, run=run)
+        else:
+            await self._evaluate_verification(fresh)
+        return IntakeResult(row.id, "accepted")
+
+    async def _start_verification(self, row: CiFailureModel) -> bool:
+        if self._git is None or self._pull_requests is None or not row.project_id:
+            return False
+        async with self._session_factory() as session:
+            project = await ProjectRepo(session).get(row.project_id)
+        if project is None:
+            return False
+        if project.status == ProjectStatus.FAILED.value:
+            await self._set_fields(
+                row.id,
+                status=CIFailureStatus.FAILED.value,
+                reason="repair_project_failed",
+            )
+            return True
+        if project.status == ProjectStatus.CANCELLED.value:
+            await self._set_fields(
+                row.id,
+                status=CIFailureStatus.CANCELLED.value,
+                reason="repair_project_cancelled",
+            )
+            return True
+        if project.status != ProjectStatus.COMPLETED.value:
+            return False
+        repo = repo_handle_for_project(project)
+        try:
+            sha = await self._git.staging_head(repo)
+        except Exception:
+            return False
+        if not sha:
+            return False
+        spec = _verification_spec(row, project, sha)
+        if spec is None:
+            return False
+        try:
+            result = await self._pull_requests.ensure_pull_request(spec)
+        except Exception:
+            return False
+        if result.status not in {"created", "existing"} or not result.url:
+            return False
+        async with self._session_factory() as session:
+            await CiFailureRepo(session).update_fields(
+                row.id,
+                verification_sha=sha,
+                verification_status=CIVerificationStatus.PENDING.value,
+                pr_url=result.url,
+                pr_ready_at=None,
+            )
+            await events.emit_event(
+                session,
+                project_id=project.id,
+                event_type=events.CI_VERIFICATION_STARTED,
+                payload={
+                    "failure_id": row.id,
+                    "verification_sha": sha,
+                    "pr_number": result.number,
+                    "pr_url": result.url,
+                },
+            )
+            await session.commit()
+        fresh = await self._get_row(row.id)
+        if fresh is not None:
+            await self._evaluate_verification(fresh)
+        return True
+
+    async def _evaluate_verification(self, row: CiFailureModel) -> bool:
+        sha = row.verification_sha
+        if not sha:
+            return False
+        status = row.verification_status or CIVerificationStatus.PENDING.value
+        if status in {
+            CIVerificationStatus.PASSED.value,
+            CIVerificationStatus.FAILED.value,
+            CIVerificationStatus.TIMED_OUT.value,
+        }:
+            return False
+        if _verification_timed_out(row, self._config.verification_timeout_seconds):
+            await self._fail_verification(row, timed_out=True)
+            return True
+        try:
+            runs = await self._provider.list_runs_for_sha(row.repository, sha)
+        except Exception:
+            return False
+        runs = [run for run in runs if _run_sha_matches(run, sha)]
+        completed = [run for run in runs if _optional_str(run.get("conclusion"))]
+        failed = [
+            run for run in completed if is_failure_conclusion(_optional_str(run.get("conclusion")))
+        ]
+        if failed:
+            await self._fail_verification(row, run=failed[0])
+            return True
+        if completed and all(_is_complete(run) for run in runs):
+            await self._pass_verification(row, run=completed[0])
+            return True
+        run_id = _optional_int(runs[0].get("id")) if runs else row.verification_run_id
+        await self._set_fields(
+            row.id,
+            verification_status=CIVerificationStatus.RUNNING.value,
+            verification_run_id=run_id,
+        )
+        return True
+
+    async def _pass_verification(self, row: CiFailureModel, *, run: dict[str, Any]) -> None:
+        if self._pull_requests is None:
+            return
+        async with self._session_factory() as session:
+            project = await ProjectRepo(session).get(row.project_id or "")
+        number = _pull_request_number(row.pr_url)
+        if project is not None and number is not None:
+            spec = _verification_spec(row, project, row.verification_sha or "")
+            if spec is not None:
+                try:
+                    ready = await self._pull_requests.mark_ready(spec, number)
+                except Exception:
+                    ready = None
+                if ready is not None and ready.status == "error":
+                    # Keep the PR draft and retry on the next worker tick.
+                    return
+                with contextlib.suppress(Exception):
+                    await self._pull_requests.comment(
+                        spec, number, _verification_comment(row, run, passed=True)
+                    )
+        async with self._session_factory() as session:
+            await CiFailureRepo(session).update_fields(
+                row.id,
+                status=CIFailureStatus.COMPLETED.value,
+                verification_status=CIVerificationStatus.PASSED.value,
+                verification_run_id=_optional_int(run.get("id")),
+                verification_conclusion=_optional_str(run.get("conclusion")),
+                pr_ready_at=utcnow(),
+                reason=None,
+            )
+            await events.emit_event(
+                session,
+                project_id=row.project_id or f"ci-{row.id}",
+                event_type=events.CI_VERIFICATION_PASSED,
+                payload={
+                    "failure_id": row.id,
+                    "verification_sha": row.verification_sha,
+                    "run_id": _optional_int(run.get("id")),
+                    "run_url": _optional_str(run.get("html_url")),
+                },
+            )
+            await session.commit()
+
+    async def _fail_verification(
+        self,
+        row: CiFailureModel,
+        *,
+        run: dict[str, Any] | None = None,
+        timed_out: bool = False,
+    ) -> None:
+        attempts = row.verification_attempts + 1
+        verification_status = (
+            CIVerificationStatus.TIMED_OUT.value if timed_out else CIVerificationStatus.FAILED.value
+        )
+        async with self._session_factory() as session:
+            await CiFailureRepo(session).update_fields(
+                row.id,
+                verification_status=verification_status,
+                verification_attempts=attempts,
+                verification_run_id=_optional_int(run.get("id")) if run else None,
+                verification_conclusion=(
+                    "timed_out"
+                    if timed_out
+                    else _optional_str(run.get("conclusion"))
+                    if run
+                    else None
+                ),
+            )
+            await events.emit_event(
+                session,
+                project_id=row.project_id or f"ci-{row.id}",
+                event_type=events.CI_VERIFICATION_FAILED,
+                payload={
+                    "failure_id": row.id,
+                    "verification_sha": row.verification_sha,
+                    "run_id": _optional_int(run.get("id")) if run else None,
+                    "run_url": _optional_str(run.get("html_url")) if run else None,
+                    "timed_out": timed_out,
+                    "attempt": attempts,
+                },
+            )
+            await session.commit()
+        can_continue = (
+            run is not None
+            and not timed_out
+            and attempts < self._config.max_attempts
+            and row.repair_depth < 1
+        )
+        if run is not None and can_continue and await self._start_continuation(row, run):
+            return
+        await self._set_fields(
+            row.id,
+            status=CIFailureStatus.FAILED_REMOTE_CI.value,
+            reason="remote_ci_timeout" if timed_out else "remote_ci_failed",
+        )
+
+    async def _start_continuation(self, row: CiFailureModel, run: dict[str, Any]) -> bool:
+        """Start at most one follow-up repair on the same failure row."""
+        if not row.project_id or not row.verification_sha:
+            return False
+        async with self._session_factory() as session:
+            project = await ProjectRepo(session).get(row.project_id)
+        if project is None:
+            return False
+        staging_branch = project.staging_branch or f"devsandbox/{project.id}/staging"
+        run_id = _optional_int(run.get("id"))
+        if run_id is None:
+            return False
+        try:
+            diagnostics, _ = await self._collect(
+                row,
+                run_id=run_id,
+                head_sha=row.verification_sha,
+                head_branch=staging_branch,
+                base_branch=row.base_branch,
+                workflow_name=_optional_str(run.get("name")) or row.workflow_name,
+                workflow_path=_optional_str(run.get("path")),
+                event=_optional_str(run.get("event")) or "push",
+                conclusion=_optional_str(run.get("conclusion")) or "failure",
+                log_key=f"{row.id}-r2",
+            )
+        except Exception:
+            return False
+        failure = CIFailure(
+            provider="github",
+            repository=row.repository,
+            repo_url=row.repo_url,
+            head_repository=row.repository,
+            run_id=run_id,
+            run_attempt=_optional_int(run.get("run_attempt")) or 1,
+            workflow_name=_optional_str(run.get("name")) or row.workflow_name,
+            workflow_path=_optional_str(run.get("path")),
+            event=_optional_str(run.get("event")) or "push",
+            conclusion=_optional_str(run.get("conclusion")) or "failure",
+            head_branch=staging_branch,
+            head_sha=row.verification_sha,
+            base_branch=row.base_branch,
+            default_branch=row.base_branch,
+            run_url=_optional_str(run.get("html_url")) or _run_url(row),
+        )
+        spec = build_repair_spec(
+            failure,
+            diagnostics,
+            mode=self._policy.effective_ci_fix_mode(),
+            settings=self._settings,
+        )
+        project_id = f"ci-{row.id}-r2"
+        await self._set_fields(
+            row.id,
+            project_id=project_id,
+            repair_depth=1,
+            verification_status=None,
+            verification_sha=None,
+            verification_run_id=None,
+            verification_conclusion=None,
+            pr_ready_at=None,
+        )
+        launched = await self._launch_repair(
+            row.id,
+            project_id=project_id,
+            spec=spec,
+            diagnostics=diagnostics,
+            mode=self._policy.effective_ci_fix_mode(),
+            main_branch=staging_branch,
+            base_branch=row.base_branch,
+            continuation=True,
+        )
+        return launched
+
+    async def _get_row(self, failure_id: str) -> CiFailureModel | None:
+        async with self._session_factory() as session:
+            return await CiFailureRepo(session).get(failure_id)
+
     # ------------------------------------------------------------------ worker
     async def process_pending(self, *, limit: int = _INTAKE_LIMIT) -> int:
         """Claim and process up to ``limit`` queued failures."""
@@ -301,16 +641,37 @@ class CIFixService:
             return
         await self._start_repair(row, diagnostics)
 
-    async def _collect(self, row: CiFailureModel) -> tuple[CIDiagnostics, Path | None]:
-        run = await self._provider.fetch_run(row.repository, int(row.run_id))
-        jobs_payload = await self._provider.list_jobs(row.repository, int(row.run_id))
+    async def _collect(
+        self,
+        row: CiFailureModel,
+        *,
+        run_id: int | None = None,
+        head_sha: str | None = None,
+        head_branch: str | None = None,
+        base_branch: str | None = None,
+        workflow_name: str | None = None,
+        workflow_path: str | None = None,
+        event: str | None = None,
+        conclusion: str | None = None,
+        log_key: str | None = None,
+    ) -> tuple[CIDiagnostics, Path | None]:
+        effective_run_id = run_id if run_id is not None else int(row.run_id)
+        effective_sha = head_sha or row.head_sha
+        effective_branch = head_branch if head_branch is not None else row.head_branch
+        effective_base = base_branch or row.base_branch
+        effective_workflow = workflow_name or row.workflow_name
+        effective_path = workflow_path if workflow_path is not None else row.workflow_path
+        effective_event = event or row.event
+        effective_conclusion = conclusion or row.conclusion
+        run = await self._provider.fetch_run(row.repository, effective_run_id)
+        jobs_payload = await self._provider.list_jobs(row.repository, effective_run_id)
         failed = [
             job
             for job in jobs_payload
             if is_failure_conclusion(_optional_str(job.get("conclusion")))
         ][:_MAX_FAILED_JOBS]
 
-        log_dir = self._data_root / "ci" / row.id
+        log_dir = self._data_root / "ci" / (log_key or row.id)
         jobs: list[CIJob] = []
         excerpts: list[str] = []
         commands: list[str] = []
@@ -363,8 +724,8 @@ class CIFixService:
         failure_class = classify_failure(error_excerpt)
         fingerprint = fingerprint_failure(
             repository=row.repository,
-            head_sha=row.head_sha,
-            workflow_name=row.workflow_name,
+            head_sha=effective_sha,
+            workflow_name=effective_workflow,
             failed_jobs=[job.name for job in jobs],
             error_excerpt=error_excerpt,
             failure_class=failure_class,
@@ -373,13 +734,13 @@ class CIFixService:
             failure_id=row.id,
             repository=row.repository,
             run_url=_optional_str(run.get("html_url")) or _run_url(row),
-            workflow_name=row.workflow_name,
-            workflow_path=row.workflow_path,
-            event=row.event,
-            conclusion=row.conclusion,
-            head_branch=row.head_branch,
-            head_sha=row.head_sha,
-            base_branch=row.base_branch,
+            workflow_name=effective_workflow,
+            workflow_path=effective_path,
+            event=effective_event,
+            conclusion=effective_conclusion,
+            head_branch=effective_branch,
+            head_sha=effective_sha,
+            base_branch=effective_base,
             commit_message=_commit_message(run),
             jobs=jobs,
             error_excerpt=error_excerpt,
@@ -465,16 +826,39 @@ class CIFixService:
         )
         project_id = f"ci-{row.id}"
         await self._set_fields(row.id, project_id=project_id)
+        await self._launch_repair(
+            row.id,
+            project_id=project_id,
+            spec=spec,
+            diagnostics=diagnostics,
+            mode=mode,
+            # The policy only admits default-branch failures, so the run's
+            # head branch is the real main branch.  ``base_branch`` may be a
+            # PR base and is kept separate from the git main ref.
+            main_branch=row.head_branch,
+            base_branch=row.base_branch,
+            continuation=False,
+        )
+
+    async def _launch_repair(
+        self,
+        failure_id: str,
+        *,
+        project_id: str,
+        spec: Any,
+        diagnostics: CIDiagnostics,
+        mode: Any,
+        main_branch: str,
+        base_branch: str,
+        continuation: bool,
+    ) -> bool:
         status = await self._project_status(project_id)
         if status is None:
             await self._projects.submit_project(
                 spec,
                 project_id=project_id,
-                # The policy only admits default-branch failures, so the run's
-                # head branch is the real main branch.  ``base_branch`` may be a
-                # PR base and is kept separate from the git main ref.
-                main_branch=row.head_branch,
-                base_branch=row.base_branch,
+                main_branch=main_branch,
+                base_branch=base_branch,
             )
             status = ProjectStatus.LOADED
         if status is ProjectStatus.LOADED:
@@ -482,8 +866,8 @@ class CIFixService:
         elif status is not ProjectStatus.ANALYZING:
             # A previous worker already planned or started this project; leave
             # the repair queued for the engine rather than replanning it.
-            await self._set_fields(row.id, status=CIFailureStatus.REPAIRING.value)
-            return
+            await self._set_fields(failure_id, status=CIFailureStatus.REPAIRING.value)
+            return True
         plan = await self._projects.plan(
             project_id,
             planner=RepairPlanner(
@@ -493,25 +877,26 @@ class CIFixService:
         )
         if plan.status is PlanStatus.REJECTED:
             await self._set_fields(
-                row.id,
+                failure_id,
                 status=CIFailureStatus.FAILED.value,
                 reason="planner_rejected",
             )
-            return
+            return False
         if plan.status is PlanStatus.PROPOSED:
-            await self._set_fields(row.id, status=CIFailureStatus.AWAITING_APPROVAL.value)
+            await self._set_fields(failure_id, status=CIFailureStatus.AWAITING_APPROVAL.value)
         else:
-            await self._set_fields(row.id, status=CIFailureStatus.REPAIRING.value)
+            await self._set_fields(failure_id, status=CIFailureStatus.REPAIRING.value)
         async with self._session_factory() as session:
             await events.emit_event(
                 session,
                 project_id=project_id,
                 event_type=events.CI_REPAIR_STARTED,
                 payload={
-                    "failure_id": row.id,
+                    "failure_id": failure_id,
                     "plan_id": plan.id,
                     "mode": mode.value,
                     "downgraded": mode.value != self._config.mode,
+                    "continuation": continuation,
                 },
             )
             if mode.value != self._config.mode:
@@ -522,6 +907,7 @@ class CIFixService:
                     payload={"configured": self._config.mode, "effective": mode.value},
                 )
             await session.commit()
+        return True
 
     # ----------------------------------------------------------------- helpers
     async def _rate_reason(self, session: AsyncSession, failure: CIFailure) -> str | None:
@@ -591,6 +977,7 @@ class CIFixWorker:
             try:
                 await self.service.requeue_stale()
                 await self.service.process_pending()
+                await self.service.verify_pending()
             except asyncio.CancelledError:
                 raise
             except Exception:  # pragma: no cover - worker loop must survive transient errors
@@ -603,6 +990,60 @@ class CIFixWorker:
     def request_shutdown(self) -> None:
         """Stop the loop at the next safe boundary."""
         self._stop.set()
+
+
+def _verification_spec(
+    row: CiFailureModel, project: ProjectModel, sha: str
+) -> PullRequestSpec | None:
+    repo = repo_handle_for_project(project)
+    if not repo.url:
+        return None
+    branch = repo.staging_branch or project.staging_branch or f"devsandbox/{project.id}/staging"
+    return PullRequestSpec(
+        project_id=project.id,
+        project_name=project.name,
+        repo_url=repo.url,
+        head_branch=branch,
+        base_branch=project.base_branch or row.base_branch,
+        title="",
+        staging_commit=sha,
+    )
+
+
+def _run_sha_matches(run: dict[str, Any], sha: str) -> bool:
+    value = _optional_str(run.get("head_sha"))
+    return value is None or value.casefold() == sha.casefold()
+
+
+def _is_complete(run: dict[str, Any]) -> bool:
+    return bool(_optional_str(run.get("conclusion")))
+
+
+def _verification_timed_out(row: CiFailureModel, timeout_seconds: int) -> bool:
+    updated = row.updated_at
+    if updated is None:
+        return False
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=utcnow().tzinfo)
+    return (utcnow() - updated).total_seconds() >= timeout_seconds
+
+
+def _pull_request_number(url: str | None) -> int | None:
+    if not url:
+        return None
+    match = re.search(r"/(?:pull|merge_requests)/(\d+)(?:\D|$)", url)
+    return int(match.group(1)) if match else None
+
+
+def _verification_comment(row: CiFailureModel, run: dict[str, Any], *, passed: bool) -> str:
+    outcome = "passed" if passed else "failed"
+    run_url = _optional_str(run.get("html_url")) or "unknown run"
+    return get_redactor().redact_text(
+        f"DevSandbox remote CI {outcome} for `{row.verification_sha}`.\n\n"
+        f"- Original failure: {_run_url(row)}\n"
+        f"- Verification run: {run_url}\n"
+        f"- Independent local validation passed before the draft PR was opened.\n"
+    )[:4_000]
 
 
 def _failure_row(

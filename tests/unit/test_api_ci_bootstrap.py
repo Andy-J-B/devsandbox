@@ -32,6 +32,8 @@ def test_ci_fix_bootstrap_is_disabled_by_default(tmp_path) -> None:
         cast(ProjectService, object()),
         SecurityPolicy(settings),
         tmp_path,
+        cast(Any, object()),
+        cast(Any, object()),
     )
 
     assert service is None
@@ -51,6 +53,8 @@ def test_ci_fix_bootstrap_builds_a_host_side_client_and_worker(tmp_path, monkeyp
         cast(ProjectService, object()),
         SecurityPolicy(settings),
         tmp_path,
+        cast(Any, object()),
+        cast(Any, object()),
     )
 
     assert service is not None

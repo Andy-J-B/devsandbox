@@ -178,6 +178,22 @@ writing state, so a disabled instance never accepts a forged repair.
 The worker runs in the server lifespan only when the engine is enabled. Disable
 the feature with `ci_fix.enabled=false`; see [ci-fix.md](ci-fix.md).
 
+### Remote CI verification
+
+When a repair project completes, the worker reads the staging head, ensures the
+draft PR exists, and records `verification_sha` + `verification_status=pending`.
+Only a `workflow_run` whose `head_sha` exactly matches `verification_sha` is
+correlated with the failure row; repair-branch runs never create new repair
+projects. The same check also polls `actions/runs?head_sha=<sha>` as a
+fallback (for example when webhook ingress is unavailable).
+
+- Pass: the PR is marked ready for review and a deterministic comment records
+  the original and verification run URLs. Status becomes `completed`.
+- Fail: the PR stays draft, the verification failure is recorded, and at most
+  one bounded continuation repair (`ci-<failure>-r2`, `repair_depth=1`) is
+  started while `max_attempts` allows it. After that the row becomes
+  `failed_remote_ci` for a human.
+
 ## Dependency injection
 
 Routes only use `AppContainer` (`api/container.py`): settings, a session

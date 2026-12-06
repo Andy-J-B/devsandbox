@@ -395,6 +395,46 @@ async def test_mark_ready_errors_are_redacted() -> None:
 
 
 @pytest.mark.asyncio
+async def test_github_comment_posts_a_redacted_body() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/repos/acme/demo/issues/7/comments"
+        body = json.loads(request.content)
+        assert body["body"].startswith("Remote CI passed for abc123")
+        assert TOKEN not in body["body"]
+        assert "[REDACTED]" in body["body"]
+        return httpx.Response(201, json={"html_url": "https://github.com/acme/demo/pull/7#c1"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.comment(_spec(), 7, f"Remote CI passed for abc123 {TOKEN}")
+
+    assert result.status == "commented"
+    assert TOKEN not in result.detail
+
+
+@pytest.mark.asyncio
+async def test_gitlab_comment_posts_a_note() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert "/projects/acme%2Fdemo/merge_requests/4/notes" in str(request.url)
+        assert json.loads(request.content)["body"] == "Remote CI passed"
+        return httpx.Response(201, json={"id": 1})
+
+    service = PullRequestService(
+        _settings(),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await service.comment(
+        _spec(repo_url="https://gitlab.com/acme/demo.git"), 4, "Remote CI passed"
+    )
+
+    assert result.status == "commented"
+
+
+@pytest.mark.asyncio
 async def test_gitlab_creates_merge_request_for_nested_group() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert "/projects/group%2Fsub%2Frepo/merge_requests" in str(request.url)
