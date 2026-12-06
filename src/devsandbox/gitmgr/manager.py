@@ -594,10 +594,17 @@ class GitManagerImpl:
             return PushResult(pushed=False, detail="no remote URL configured")
         if self._checkpoint is not None:
             await self._checkpoint("before_push")
+        helper_args, env, helper_path = self._credential_helper()
         try:
-            await run_git(["push", repo.url, branch], cwd=repo.path)
+            await run_git(
+                ["push", *helper_args, repo.url, branch],
+                cwd=repo.path,
+                env=env or None,
+            )
         except GitCommandError as exc:
             return PushResult(pushed=False, detail=str(exc))
+        finally:
+            self._discard_credential_helper(helper_path)
         if self._checkpoint is not None:
             # The push already succeeded.  A crash after this point is safe to
             # retry because push is non-force and the remote ref is unchanged.
@@ -896,24 +903,38 @@ class GitManagerImpl:
                 await run_git(["clone", "--bare", str(tmp_path), str(bare_path)])
 
     async def _init_from_url(self, bare_path: Path, url: str, ref: str) -> None:
-        env: dict[str, str] = {}
-        helper_args: list[str] = []
-        cred_user = os.environ.get("DEVSANDBOX_GIT_USERNAME")
-        cred_pass = os.environ.get("DEVSANDBOX_GIT_PASSWORD")
-        if cred_user or cred_pass:
-            helper_path = self._write_credential_helper()
-            helper_args = ["-c", f"credential.helper={helper_path}"]
-            env["DEVSANDBOX_GIT_USERNAME"] = cred_user or ""
-            env["DEVSANDBOX_GIT_PASSWORD"] = cred_pass or ""
+        helper_args, env, helper_path = self._credential_helper()
         try:
             await run_git(
                 ["clone", "--mirror", *helper_args, url, str(bare_path)],
                 env=env or None,
             )
         finally:
-            for p in list(self._cred_helper_paths):
-                with contextlib.suppress(OSError):
-                    os.unlink(p)
+            self._discard_credential_helper(helper_path)
+
+    def _credential_helper(self) -> tuple[list[str], dict[str, str], Path | None]:
+        """Return git args/env for host credentials, or empty values when unset."""
+        cred_user = os.environ.get("DEVSANDBOX_GIT_USERNAME")
+        cred_pass = os.environ.get("DEVSANDBOX_GIT_PASSWORD")
+        if not (cred_user or cred_pass):
+            return [], {}, None
+        helper_path = Path(self._write_credential_helper())
+        return (
+            ["-c", f"credential.helper={helper_path}"],
+            {
+                "DEVSANDBOX_GIT_USERNAME": cred_user or "",
+                "DEVSANDBOX_GIT_PASSWORD": cred_pass or "",
+            },
+            helper_path,
+        )
+
+    def _discard_credential_helper(self, helper_path: Path | None) -> None:
+        if helper_path is None:
+            return
+        with contextlib.suppress(OSError):
+            helper_path.unlink()
+        with contextlib.suppress(ValueError):
+            self._cred_helper_paths.remove(str(helper_path))
 
     def _write_credential_helper(self) -> str:
         helper_dir = Path(tempfile.gettempdir()) / "devsandbox-cred-helpers"

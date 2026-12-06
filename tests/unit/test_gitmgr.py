@@ -535,6 +535,46 @@ async def test_push_allowed_to_local_remote(manager: GitManagerImpl, tmp_path: P
     assert res.pushed is True
 
 
+async def test_push_uses_host_credentials_without_leaking_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = DevSandboxSettings(data_root=str(tmp_path / "data"), security={"allow_push": True})
+    mgr = GitManagerImpl(settings, tmp_path / "data")
+    repo = RepoHandle(
+        project_id="proj-25c",
+        path=str(tmp_path / "repo.git"),
+        url="https://github.com/Andy-J-B/devsandbox.git",
+        ref="main",
+        main_branch="main",
+        staging_branch="devsandbox/proj-25c/staging",
+    )
+    monkeypatch.setenv("DEVSANDBOX_GIT_USERNAME", "x-access-token")
+    monkeypatch.setenv("DEVSANDBOX_GIT_PASSWORD", "super-secret-token")
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    async def fake_run_git(
+        args: list[str],
+        cwd: str | Path | None = None,
+        env: dict[str, str] | None = None,
+        **_: object,
+    ) -> None:
+        calls.append((args, env))
+
+    monkeypatch.setattr("devsandbox.gitmgr.manager.run_git", fake_run_git)
+
+    result = await mgr.push_branch(repo, repo.staging_branch)
+
+    assert result.pushed is True
+    args, env = calls[0]
+    assert "super-secret-token" not in " ".join(args)
+    assert env is not None
+    assert env["DEVSANDBOX_GIT_USERNAME"] == "x-access-token"
+    assert env["DEVSANDBOX_GIT_PASSWORD"] == "super-secret-token"
+    helper = next(arg for arg in args if arg.startswith("credential.helper="))
+    helper_path = Path(helper.split("=", 1)[1])
+    assert not helper_path.exists()
+
+
 async def test_push_reports_crash_checkpoints(tmp_path: Path) -> None:
     settings = DevSandboxSettings(data_root=str(tmp_path / "data"), security={"allow_push": True})
     checkpoints: list[str] = []
