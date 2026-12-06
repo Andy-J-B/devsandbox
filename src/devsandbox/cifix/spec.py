@@ -76,7 +76,10 @@ def command_checks(
     checks: list[CheckSpec] = []
     seen: set[str] = set()
     for command in commands:
-        cleaned = _clean_command(_redact(command))
+        cleaned = _clean_command(command)
+        if not cleaned:
+            continue
+        cleaned = _clean_command(_redact(cleaned))
         if not cleaned or cleaned in seen:
             continue
         seen.add(cleaned)
