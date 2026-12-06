@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -12,13 +15,62 @@ from tests.api_helpers import make_container, make_settings, spec_yaml
 from tests.orchestrator_helpers import seed_attempt, seed_project
 from typer.testing import CliRunner
 
+from devsandbox.cifix.service import CIFixService
 from devsandbox.cli.app import app
 from devsandbox.common.types import TaskStatus
-from devsandbox.config.settings import PullRequestSettings
+from devsandbox.config.policy import SecurityPolicy
+from devsandbox.config.settings import CIFixSettings, PullRequestSettings
 from devsandbox.db.models import Base
+from devsandbox.db.repositories import CiFailureRepo
 from devsandbox.spec.models import load_spec
 
 runner = CliRunner()
+
+
+class _StubCIProvider:
+    """Deterministic GitHub Actions data for the CLI intake tests."""
+
+    def _run(self, run_id: int, *, conclusion: str = "failure") -> dict[str, Any]:
+        return {
+            "id": run_id,
+            "run_attempt": 1,
+            "name": "CI",
+            "path": ".github/workflows/ci.yml",
+            "event": "push",
+            "conclusion": conclusion,
+            "head_branch": "main",
+            "head_sha": f"{run_id:040x}",
+            "html_url": f"https://github.com/acme/widgets/actions/runs/{run_id}",
+            "head_repository": {"full_name": "acme/widgets"},
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+
+    async def fetch_repository(self, repository: str) -> dict[str, Any]:
+        return {
+            "full_name": repository,
+            "default_branch": "main",
+            "clone_url": f"https://github.com/{repository}.git",
+        }
+
+    async def fetch_run(self, repository: str, run_id: int) -> dict[str, Any]:
+        return self._run(run_id)
+
+    async def list_runs_for_branch(
+        self, repository: str, branch: str, *, per_page: int = 30
+    ) -> list[dict[str, Any]]:
+        return [self._run(22222), self._run(22223, conclusion="success")]
+
+    async def list_jobs(self, repository: str, run_id: int) -> list[dict[str, Any]]:
+        return []
+
+    async def fetch_job_log(self, repository: str, job_id: int) -> str:
+        return ""
+
+    async def list_runs_for_sha(self, repository: str, sha: str) -> list[dict[str, Any]]:
+        return []
+
+    async def list_check_runs(self, repository: str, sha: str) -> list[dict[str, Any]]:
+        return []
 
 
 @pytest.fixture
@@ -31,7 +83,20 @@ def cli_settings(cli_db, tmp_path, monkeypatch):
     def _fake_build_container(local_settings):
         engine = create_async_engine(local_settings.database_url)
         maker = async_sessionmaker(bind=engine, expire_on_commit=False)
-        return make_container(settings=local_settings, session_factory=maker)
+        container = make_container(settings=local_settings, session_factory=maker)
+        if local_settings.ci_fix.enabled:
+            container = replace(
+                container,
+                ci_fix=CIFixService(
+                    maker,
+                    projects=container.projects,
+                    policy=SecurityPolicy(local_settings),
+                    settings=local_settings,
+                    provider=_StubCIProvider(),
+                    data_root=Path(local_settings.data_root),
+                ),
+            )
+        return container
 
     monkeypatch.setattr("devsandbox.api.bootstrap.build_container", _fake_build_container)
     return settings
@@ -92,6 +157,7 @@ def test_help_lists_commands(cli_settings) -> None:
         "open-pr",
         "storage",
         "gc",
+        "ci",
     ):
         assert command in result.stdout
 
@@ -174,6 +240,73 @@ def test_validate_spec_offline(cli_settings, tmp_path) -> None:
     failed = _invoke("validate-spec", str(broken))
     assert failed.exit_code == 2
     assert "invalid project spec" in failed.stdout or "invalid project spec" in failed.stderr
+
+
+def test_ci_commands_ingest_scan_list_show_and_retry(cli_settings) -> None:
+    cli_settings.ci_fix = CIFixSettings(
+        enabled=True,
+        allowed_repositories=["acme/widgets"],
+        token_ref="unused-token-ref",
+        webhook_secret_ref="unused-webhook-ref",
+        dry_run=True,
+    )
+
+    ingested = _invoke(
+        "--local", "--json", "ci", "ingest", "--repo", "acme/widgets", "--run-id", "12345"
+    )
+    assert ingested.exit_code == 0, ingested.stdout
+    ingest_result = _json(ingested)["results"][0]
+    assert ingest_result["status"] == "accepted"
+
+    scanned = _invoke(
+        "--local", "--json", "ci", "scan", "--repo", "acme/widgets", "--lookback-minutes", "60"
+    )
+    assert scanned.exit_code == 0, scanned.stdout
+    scan_results = _json(scanned)["results"]
+    assert len(scan_results) == 1
+    assert scan_results[0]["status"] == "accepted"
+
+    listed = _invoke("--local", "--json", "ci", "list", "--status", "received", "--limit", "10")
+    assert listed.exit_code == 0, listed.stdout
+    rows = _json(listed)
+    assert {row["id"] for row in rows} == {
+        ingest_result["failure_id"],
+        scan_results[0]["failure_id"],
+    }
+
+    shown = _invoke("--local", "--json", "ci", "show", ingest_result["failure_id"])
+    assert shown.exit_code == 0, shown.stdout
+    detail = _json(shown)
+    assert detail["id"] == ingest_result["failure_id"]
+    assert detail["repository"] == "acme/widgets"
+    assert detail["run_id"] == 12345
+    assert detail["workflow_name"] == "CI"
+
+    async def _mark_failed() -> None:
+        engine = create_async_engine(cli_settings.database_url)
+        maker = async_sessionmaker(bind=engine, expire_on_commit=False)
+        async with maker() as session:
+            await CiFailureRepo(session).update_fields(
+                ingest_result["failure_id"],
+                status="failed",
+                reason="test",
+                claimed_by=None,
+                claimed_at=None,
+            )
+            await session.commit()
+        await engine.dispose()
+
+    asyncio.run(_mark_failed())
+    retried = _invoke("--local", "--json", "ci", "retry", ingest_result["failure_id"])
+    assert retried.exit_code == 0, retried.stdout
+    assert _json(retried)["status"] == "accepted"
+
+
+def test_ci_commands_require_the_feature_to_be_enabled(cli_settings) -> None:
+    result = _invoke("--local", "--json", "ci", "ingest", "--repo", "acme/widgets", "--run-id", "1")
+
+    assert result.exit_code == 2
+    assert "ci_fix_disabled" in result.stdout + result.stderr
 
 
 def test_full_supervised_flow(cli_settings, tmp_path) -> None:

@@ -386,6 +386,46 @@ class ApiClient:
         ):
             yield payload
 
+    # ----------------------------------------------------------------------- ci
+    async def ingest_ci_failure(
+        self,
+        repository: str,
+        *,
+        run_id: int | None = None,
+        lookback_minutes: int = 60,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "repository": repository,
+            "lookback_minutes": lookback_minutes,
+        }
+        if run_id is not None:
+            body["run_id"] = run_id
+        value = await self._request("POST", "/v1/ci/failures", json_body=body)
+        return value if isinstance(value, dict) else {}
+
+    async def list_ci_failures(
+        self,
+        *,
+        status: str | None = None,
+        repository: str | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit}
+        if status:
+            params["status"] = status
+        if repository:
+            params["repository"] = repository
+        value = await self._request("GET", "/v1/ci/failures", params=params)
+        return value if isinstance(value, list) else []
+
+    async def get_ci_failure(self, failure_id: str) -> dict[str, Any]:
+        value = await self._request("GET", f"/v1/ci/failures/{failure_id}")
+        return value if isinstance(value, dict) else {}
+
+    async def retry_ci_failure(self, failure_id: str) -> dict[str, Any]:
+        value = await self._request("POST", f"/v1/ci/failures/{failure_id}/retry")
+        return value if isinstance(value, dict) else {}
+
     # ------------------------------------------------------------------- report
     async def report(self, project_id: str, *, fmt: str = "markdown") -> Any:
         if fmt == "json":

@@ -46,6 +46,11 @@ request logs (structured logging writes to stderr).
 | `devsandbox report PROJECT [--out FILE] [--format markdown\|json\|html]` | Write/print the deterministic report. `--json` forces JSON. |
 | `devsandbox storage` | Data-root disk usage by category (workspaces, logs, validation, repos, …) and filesystem free space. |
 | `devsandbox gc [--dry-run]` | Expire stale workspaces, logs, and validation scratch using `storage.*` retention policy. |
+| `devsandbox ci ingest --repo OWNER/NAME [--run-id ID] [--lookback-minutes N]` | Ingest one failed workflow run, or scan recent default-branch failures when no run id is given. |
+| `devsandbox ci scan --repo OWNER/NAME [--lookback-minutes N]` | No-public-ingress fallback: fetch recent failed default-branch runs and start normal intake. |
+| `devsandbox ci list [--status S] [--repository OWNER/NAME] [--limit N]` | List CI failures with status, branch, project/PR, and verification state. |
+| `devsandbox ci show FAILURE_ID` | Show one failure with bounded, redacted diagnostics and links. |
+| `devsandbox ci retry FAILURE_ID` | Requeue a failed or ignored failure; rate-limit budgets are not reset. |
 | `devsandbox validate-spec SPEC` | Offline validation via the plan-01 loader; no DB/Docker needed. |
 | `devsandbox plan-eval DIR [--llm] [--markdown]` | Offline planner evaluation on local spec/repo cases; no DB/Docker needed. |
 | `devsandbox retry TASK [--reset-budget]` | Re-open a `BLOCKED` task (audited). `FAILED` tasks require a replan. |
@@ -75,6 +80,20 @@ PLAN=$(devsandbox --json plan "$PROJECT" | jq -r .id)
 devsandbox --json approve "$PLAN"
 devsandbox --json status "$PROJECT"
 ```
+
+## CI repair
+
+```bash
+devsandbox ci ingest --repo owner/name --run-id 123456789
+devsandbox ci scan --repo owner/name --lookback-minutes 60
+devsandbox ci list --status repairing
+devsandbox ci show FAILURE_ID
+devsandbox ci retry FAILURE_ID
+```
+
+`ci ingest`/`ci scan` are the manual fallback when the signed GitHub webhook has
+no public ingress; `ci scan` is safe to run from a cron or systemd timer. Both
+respect `ci_fix.enabled`, `allowed_repositories`, and the normal intake limits.
 
 ## Local mode
 
