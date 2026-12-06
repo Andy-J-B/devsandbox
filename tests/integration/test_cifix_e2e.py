@@ -268,6 +268,7 @@ async def test_full_webhook_to_draft_pr_to_verification_flow(db_engine, tmp_path
         # Completing the project opens one draft PR and records the staging SHA.
         assert await service.verify_pending() >= 1
         assert len(pull_requests.calls) == 1
+        assert pull_requests.calls[0].draft is True
         async with maker() as session:
             row = await CiFailureRepo(session).get(failure_id)
         assert row is not None

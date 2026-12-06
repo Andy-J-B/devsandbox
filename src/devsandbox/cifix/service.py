@@ -332,7 +332,7 @@ class CIFixService:
             return False
         if not sha:
             return False
-        spec = _verification_spec(row, project, sha)
+        spec = _verification_spec(row, project, sha, draft=self._config.draft_pr)
         if spec is None:
             return False
         try:
@@ -410,7 +410,9 @@ class CIFixService:
             project = await ProjectRepo(session).get(row.project_id or "")
         number = _pull_request_number(row.pr_url)
         if project is not None and number is not None:
-            spec = _verification_spec(row, project, row.verification_sha or "")
+            spec = _verification_spec(
+                row, project, row.verification_sha or "", draft=self._config.draft_pr
+            )
             if spec is not None:
                 try:
                     ready = await self._pull_requests.mark_ready(spec, number)
@@ -993,7 +995,7 @@ class CIFixWorker:
 
 
 def _verification_spec(
-    row: CiFailureModel, project: ProjectModel, sha: str
+    row: CiFailureModel, project: ProjectModel, sha: str, *, draft: bool = False
 ) -> PullRequestSpec | None:
     repo = repo_handle_for_project(project)
     if not repo.url:
@@ -1007,6 +1009,7 @@ def _verification_spec(
         base_branch=project.base_branch or row.base_branch,
         title="",
         staging_commit=sha,
+        draft=draft,
     )
 
 

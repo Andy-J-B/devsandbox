@@ -421,6 +421,7 @@ async def test_verified_repair_marks_the_draft_pr_ready(db_engine, settings, tmp
     assert row.reason is None
     assert row.pr_url == "https://github.com/acme/widgets/pull/9"
     assert row.pr_ready_at is not None
+    assert pull_requests.calls and pull_requests.calls[0].draft is True
     assert pull_requests.ready_calls and pull_requests.ready_calls[0][1] == 9
     assert pull_requests.comments
     assert VERIFY_SHA in pull_requests.comments[0][2]
