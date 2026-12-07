@@ -31,8 +31,24 @@ systemd unit and container image both rely on this behavior; see
 - `0007 → 0006 → 0007` (the reversible task-pause column);
 - `0008 → 0007 → 0008` (the reversible task presentation-order column);
 - `0009 → 0008 → 0009` (the reversible plan approval note/conditions/acknowledgement columns);
+- `0010 → 0009 → 0010` (the reversible CI failure table and project base branch);
 - a downgrade against an empty schema is a harmless no-op;
 - idempotent startup upgrades and advisory-lock timeout behavior.
+
+## CI failure intake
+
+`ci_failures` (migration `0010`, `CiFailureModel`, `CiFailureRepo`) is the
+single unit of work for autonomous CI repair (plan 13). One row is created per
+GitHub Actions run attempt and is claimed with a compare-and-swap on `status`
+(`received → fetching → repairing → verifying → completed/failed/ignored`), so
+multiple server processes cannot repair the same failure. `delivery_id` is
+unique per provider to make webhook replay idempotent, and the optional
+`claimed_at` drives stale-claim requeueing. `verification_sha` stores the SHA
+the repair branch is expected to verify, and `repair_depth` records the single
+bounded continuation (`0` for the first project, `1` for the follow-up).
+`projects.base_branch` is nullable: only CI repair projects set it, so a later
+integration opens its PR against the failed run's base branch instead of
+changing `projects.main_branch`.
 
 ## Backup and restore
 

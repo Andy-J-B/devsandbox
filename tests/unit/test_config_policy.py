@@ -7,12 +7,14 @@ from pydantic import ValidationError
 
 from devsandbox.common.types import (
     NetworkPolicy,
+    ProjectMode,
     ResourceProfile,
     host_matches_allowlist,
 )
 from devsandbox.config.policy import SecurityPolicy, is_digest_pinned
 from devsandbox.config.settings import (
     AgentConfig,
+    CIFixSettings,
     DevSandboxSettings,
     PullRequestSettings,
     RetriesConfig,
@@ -292,3 +294,117 @@ def test_validation_config_from_settings_and_overrides() -> None:
     assert config.max_output_bytes == 2048
     assert config.tamper_mode == "warn"
     assert config.network.mode == "none"
+
+
+def _ci_fix_settings(**overrides: object) -> CIFixSettings:
+    values: dict[str, object] = {
+        "enabled": True,
+        "allowed_repositories": ["acme/widgets"],
+        "token_ref": "github_token",
+        "webhook_secret_ref": "github_webhook",
+    }
+    values.update(overrides)
+    return CIFixSettings(**values)  # type: ignore[arg-type]
+
+
+def test_ci_fix_is_disabled_by_default() -> None:
+    settings = DevSandboxSettings()
+    assert settings.ci_fix.enabled is False
+    assert settings.ci_fix.mode == "autonomous"
+    assert settings.ci_fix.draft_pr is True
+    assert SecurityPolicy(settings).ci_fix_allowed() is False
+
+
+def test_ci_fix_enabled_requires_repository_token_and_secret() -> None:
+    with pytest.raises(ValidationError, match="allowed_repositories"):
+        _ci_fix_settings(allowed_repositories=[])
+    with pytest.raises(ValidationError, match="token_ref"):
+        _ci_fix_settings(token_ref=None)
+    with pytest.raises(ValidationError, match="webhook_secret_ref"):
+        _ci_fix_settings(webhook_secret_ref=None)
+
+
+def test_ci_fix_rejects_deferred_and_unsafe_modes() -> None:
+    with pytest.raises(ValidationError, match="repair_pull_requests"):
+        _ci_fix_settings(repair_pull_requests=True)
+    with pytest.raises(ValidationError, match="default_branch_only"):
+        _ci_fix_settings(default_branch_only=False)
+    with pytest.raises(ValidationError, match="allowed_branches"):
+        _ci_fix_settings(allowed_branches=["feature/x"])
+    with pytest.raises(ValidationError, match="draft_pr"):
+        _ci_fix_settings(draft_pr=False)
+
+
+def test_ci_fix_repository_and_api_base_are_validated() -> None:
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(allowed_repositories=["not-a-repository"])
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(allowed_repositories=["owner/name/extra"])
+
+    assert _ci_fix_settings(api_base="https://ghe.example/api/v3/").api_base == (
+        "https://ghe.example/api/v3"
+    )
+    assert _ci_fix_settings(api_base="http://127.0.0.1:8080/api/v3").api_base is not None
+    for value in (
+        "http://github.example/api",
+        "https://user:pass@github.example/api",
+        "https://github.example/api?token=x",
+        "ftp://github.example/api",
+        "not-a-url",
+    ):
+        with pytest.raises(ValidationError):
+            _ci_fix_settings(api_base=value)
+
+
+def test_ci_fix_branch_and_prefix_validation() -> None:
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(ignore_branch_prefixes=["../bad"])
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(ignore_branch_prefixes=["dev sandbox/"])
+    assert _ci_fix_settings(ignore_branch_prefixes=["devsandbox/"]).ignore_branch_prefixes == [
+        "devsandbox/"
+    ]
+
+
+def test_ci_fix_limits_must_be_non_negative_or_positive() -> None:
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(max_repairs_per_hour=-1)
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(max_repairs_per_commit=0)
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(max_log_bytes=0)
+    with pytest.raises(ValidationError):
+        _ci_fix_settings(verification_poll_seconds=0)
+
+
+def test_ci_fix_log_redirect_hosts_are_normalized() -> None:
+    settings = _ci_fix_settings(log_redirect_hosts=["API.GitHub.com", "*.blob.core.windows.net"])
+    assert settings.log_redirect_hosts == ["api.github.com", "*.blob.core.windows.net"]
+
+
+def test_ci_fix_mode_is_downgraded_by_security_policy() -> None:
+    settings = DevSandboxSettings(
+        security=SecurityConfig(allow_autonomous_mode=False),
+        ci_fix=_ci_fix_settings(mode="autonomous"),
+    )
+    policy = SecurityPolicy(settings)
+
+    assert policy.ci_fix_allowed() is True
+    assert policy.effective_ci_fix_mode() is ProjectMode.SUPERVISED
+    assert policy.ci_fix_autonomous_allowed() is False
+
+
+def test_ci_fix_mode_stays_autonomous_when_allowed() -> None:
+    settings = DevSandboxSettings(ci_fix=_ci_fix_settings(mode="autonomous"))
+    policy = SecurityPolicy(settings)
+
+    assert policy.effective_ci_fix_mode() is ProjectMode.AUTONOMOUS
+    assert policy.ci_fix_autonomous_allowed() is True
+
+
+def test_ci_fix_supervised_mode_never_escalates() -> None:
+    settings = DevSandboxSettings(ci_fix=_ci_fix_settings(mode="supervised"))
+    policy = SecurityPolicy(settings)
+
+    assert policy.effective_ci_fix_mode() is ProjectMode.SUPERVISED
+    assert policy.ci_fix_autonomous_allowed() is False

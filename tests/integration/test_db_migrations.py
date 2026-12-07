@@ -32,6 +32,7 @@ APP_TABLES = {
     "cost_entries",
     "usage_counters",
     "leases",
+    "ci_failures",
 }
 
 
@@ -96,7 +97,7 @@ async def test_migrations_upgrade_downgrade_and_upgrade_again(postgres_url: str)
 
     await _run_alembic(postgres_url, "upgrade", "head")
     assert APP_TABLES.issubset(await _tables(postgres_url))
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
 
     await _run_alembic(postgres_url, "downgrade", "base")
     remaining = await _tables(postgres_url)
@@ -104,7 +105,7 @@ async def test_migrations_upgrade_downgrade_and_upgrade_again(postgres_url: str)
 
     await _run_alembic(postgres_url, "upgrade", "head")
     assert APP_TABLES.issubset(await _tables(postgres_url))
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
 
 
 async def test_migration_0007_downgrade_removes_paused_then_upgrade_restores(
@@ -124,7 +125,7 @@ async def test_migration_0007_downgrade_removes_paused_then_upgrade_restores(
 
     await _run_alembic(postgres_url, "upgrade", "head")
 
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
     assert "paused" in await _columns(postgres_url, "tasks")
 
 
@@ -141,7 +142,7 @@ async def test_migration_0008_adds_task_position(postgres_url: str) -> None:
 
     await _run_alembic(postgres_url, "upgrade", "head")
 
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
     assert "position" in await _columns(postgres_url, "tasks")
 
 
@@ -164,10 +165,35 @@ async def test_migration_0009_adds_plan_approval_metadata(postgres_url: str) -> 
 
     await _run_alembic(postgres_url, "upgrade", "head")
 
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
     assert {"approval_note", "approval_conditions_json", "warnings_acknowledged"}.issubset(
         await _columns(postgres_url, "plans")
     )
+
+
+async def test_migration_0010_adds_ci_failures_and_project_base_branch(
+    postgres_url: str,
+) -> None:
+    await _reset_schema(postgres_url)
+    await _run_alembic(postgres_url, "upgrade", "head")
+
+    assert "base_branch" in await _columns(postgres_url, "projects")
+    assert "ci_failures" in await _tables(postgres_url)
+    assert {"run_id", "head_sha", "verification_sha", "repair_depth"}.issubset(
+        await _columns(postgres_url, "ci_failures")
+    )
+
+    await _run_alembic(postgres_url, "downgrade", "0009")
+
+    assert await _revision(postgres_url) == "0009"
+    assert "base_branch" not in await _columns(postgres_url, "projects")
+    assert "ci_failures" not in await _tables(postgres_url)
+
+    await _run_alembic(postgres_url, "upgrade", "head")
+
+    assert await _revision(postgres_url) == "0010"
+    assert "base_branch" in await _columns(postgres_url, "projects")
+    assert "ci_failures" in await _tables(postgres_url)
 
 
 async def test_downgrade_without_version_table_is_a_noop(postgres_url: str) -> None:
@@ -183,11 +209,11 @@ async def test_startup_upgrade_is_idempotent(postgres_url: str) -> None:
     """The packaged startup helper applies head and is safe to rerun."""
     await _reset_schema(postgres_url)
 
-    assert await upgrade_database(postgres_url) == "0009"
-    assert await upgrade_database(postgres_url) == "0009"
+    assert await upgrade_database(postgres_url) == "0010"
+    assert await upgrade_database(postgres_url) == "0010"
 
     assert APP_TABLES.issubset(await _tables(postgres_url))
-    assert await _revision(postgres_url) == "0009"
+    assert await _revision(postgres_url) == "0010"
 
 
 async def test_startup_upgrade_times_out_when_migration_lock_is_held(

@@ -509,6 +509,691 @@
         "title": "AttemptSummary",
         "type": "object"
       },
+      "CIDiagnostics": {
+        "additionalProperties": false,
+        "description": "Redacted, bounded evidence for one CI failure.",
+        "properties": {
+          "base_branch": {
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "changed_files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Files",
+            "type": "array"
+          },
+          "commit_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Message"
+          },
+          "conclusion": {
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "error_excerpt": {
+            "default": "",
+            "title": "Error Excerpt",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "failing_commands": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failing Commands",
+            "type": "array"
+          },
+          "failure_class": {
+            "$ref": "#/components/schemas/CIFailureClass",
+            "default": "unknown"
+          },
+          "failure_id": {
+            "title": "Failure Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "head_branch": {
+            "title": "Head Branch",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/CIJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "run_url": {
+            "title": "Run Url",
+            "type": "string"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          },
+          "workflow_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Path"
+          }
+        },
+        "required": [
+          "failure_id",
+          "repository",
+          "run_url",
+          "workflow_name",
+          "event",
+          "conclusion",
+          "head_branch",
+          "head_sha",
+          "base_branch",
+          "fingerprint"
+        ],
+        "title": "CIDiagnostics",
+        "type": "object"
+      },
+      "CIFailureClass": {
+        "description": "Coarse classification used to seed the repair brief.",
+        "enum": [
+          "test",
+          "lint",
+          "build",
+          "dependency",
+          "permission",
+          "timeout",
+          "resource",
+          "unknown"
+        ],
+        "title": "CIFailureClass",
+        "type": "string"
+      },
+      "CIFailureDetail": {
+        "description": "Full redacted diagnostics for one failure.",
+        "properties": {
+          "base_branch": {
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "conclusion": {
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CIDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "head_branch": {
+            "title": "Head Branch",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "log_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Path"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "run_attempt": {
+            "title": "Run Attempt",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verification_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Sha"
+          },
+          "verification_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Status"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          },
+          "workflow_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Path"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "run_id",
+          "run_attempt",
+          "workflow_name",
+          "event",
+          "conclusion",
+          "head_branch",
+          "head_sha",
+          "base_branch",
+          "status"
+        ],
+        "title": "CIFailureDetail",
+        "type": "object"
+      },
+      "CIFailureIngestResponse": {
+        "description": "Results for a manual ingest or scan request.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/CIFailureIngestResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "title": "CIFailureIngestResponse",
+        "type": "object"
+      },
+      "CIFailureIngestResult": {
+        "description": "One ingest/dedupe/ignore outcome.",
+        "properties": {
+          "failure_id": {
+            "title": "Failure Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "ignored",
+              "duplicate"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failure_id",
+          "status"
+        ],
+        "title": "CIFailureIngestResult",
+        "type": "object"
+      },
+      "CIFailureSummary": {
+        "description": "CI failure list row and detail header.",
+        "properties": {
+          "base_branch": {
+            "title": "Base Branch",
+            "type": "string"
+          },
+          "conclusion": {
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "head_branch": {
+            "title": "Head Branch",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "run_attempt": {
+            "title": "Run Attempt",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "verification_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Sha"
+          },
+          "verification_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Status"
+          },
+          "workflow_name": {
+            "title": "Workflow Name",
+            "type": "string"
+          },
+          "workflow_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Path"
+          }
+        },
+        "required": [
+          "id",
+          "repository",
+          "run_id",
+          "run_attempt",
+          "workflow_name",
+          "event",
+          "conclusion",
+          "head_branch",
+          "head_sha",
+          "base_branch",
+          "status"
+        ],
+        "title": "CIFailureSummary",
+        "type": "object"
+      },
+      "CIJob": {
+        "additionalProperties": false,
+        "description": "One failed GitHub Actions job and the evidence collected for it.",
+        "properties": {
+          "commands": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "exit_codes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Exit Codes",
+            "type": "array"
+          },
+          "html_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Html Url"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "log_bytes": {
+            "default": 0,
+            "title": "Log Bytes",
+            "type": "integer"
+          },
+          "log_excerpt": {
+            "default": "",
+            "title": "Log Excerpt",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CIStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CIJob",
+        "type": "object"
+      },
+      "CIStep": {
+        "additionalProperties": false,
+        "description": "One step inside a failed job.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "conclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conclusion"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CIStep",
+        "type": "object"
+      },
       "CategoryUsage": {
         "description": "Byte/file accounting for one data-root category.",
         "properties": {
@@ -1158,6 +1843,41 @@
         "title": "LogChunk",
         "type": "object"
       },
+      "ManualCIFailureRequest": {
+        "description": "Manual CI ingest request; omit ``run_id`` to scan recent failures.",
+        "properties": {
+          "lookback_minutes": {
+            "default": 60,
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Lookback Minutes",
+            "type": "integer"
+          },
+          "repository": {
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Repository",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "title": "ManualCIFailureRequest",
+        "type": "object"
+      },
       "ModeChangeRequest": {
         "description": "Explicit autonomous/supervised mode change.",
         "properties": {
@@ -1572,6 +2292,17 @@
             ],
             "title": "Active Plan Id"
           },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
           "counts": {
             "$ref": "#/components/schemas/ReportCounts"
           },
@@ -1695,6 +2426,8 @@
             "enum": [
               "created",
               "existing",
+              "ready",
+              "commented",
               "skipped",
               "error"
             ],
@@ -3677,6 +4410,237 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/ci/failures": {
+      "get": {
+        "description": "List CI failures newest first.",
+        "operationId": "list_failures_v1_ci_failures_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repository",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Repository"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CIFailureSummary"
+                  },
+                  "title": "Response List Failures V1 Ci Failures Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Failures",
+        "tags": [
+          "ci"
+        ]
+      },
+      "post": {
+        "description": "Manually ingest one run, or scan recent default-branch failures.",
+        "operationId": "ingest_failure_v1_ci_failures_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualCIFailureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CIFailureIngestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Failure",
+        "tags": [
+          "ci"
+        ]
+      }
+    },
+    "/v1/ci/failures/{failure_id}": {
+      "get": {
+        "description": "Return one failure with its bounded, redacted diagnostics.",
+        "operationId": "get_failure_v1_ci_failures__failure_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "failure_id",
+            "required": true,
+            "schema": {
+              "title": "Failure Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CIFailureDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Failure",
+        "tags": [
+          "ci"
+        ]
+      }
+    },
+    "/v1/ci/failures/{failure_id}/retry": {
+      "post": {
+        "description": "Requeue a failed/ignored row; rate-limit budgets are not reset.",
+        "operationId": "retry_failure_v1_ci_failures__failure_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "failure_id",
+            "required": true,
+            "schema": {
+              "title": "Failure Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CIFailureIngestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Failure",
+        "tags": [
+          "ci"
+        ]
+      }
+    },
+    "/v1/ci/github/webhook": {
+      "post": {
+        "description": "Verify GitHub's HMAC signature and persist the failure for the worker.\n\nThis is the only unauthenticated ``/v1`` route.  It never fetches logs or\nstarts a project; the background worker owns all network work.",
+        "operationId": "github_webhook_v1_ci_github_webhook_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CIFailureIngestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [],
+        "summary": "Github Webhook",
+        "tags": [
+          "ci"
+        ]
+      }
+    },
     "/v1/plans/{plan_id}": {
       "get": {
         "operationId": "get_plan_v1_plans__plan_id__get",

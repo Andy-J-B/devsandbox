@@ -49,6 +49,17 @@ PROJECT_NEEDS_ATTENTION = "project.needs_attention"
 PROJECT_REPLAN_REQUESTED = "project.replan_requested"
 PROJECT_REPLANNED = "project.replanned"
 
+# CI failure repair (plan 13)
+CI_FAILURE_RECEIVED = "ci.failure_received"
+CI_FAILURE_FETCHED = "ci.failure_fetched"
+CI_FAILURE_IGNORED = "ci.failure_ignored"
+CI_FAILURE_READY = "ci.failure_ready"
+CI_REPAIR_STARTED = "ci.repair_started"
+CI_MODE_DOWNGRADED = "ci.mode_downgraded"
+CI_VERIFICATION_STARTED = "ci.verification_started"
+CI_VERIFICATION_PASSED = "ci.verification_passed"
+CI_VERIFICATION_FAILED = "ci.verification_failed"
+
 # Scheduling / safety / recovery
 SCHEDULE_DECISION = "SCHEDULE_DECISION"
 POLICY_DENIED = "POLICY_DENIED"
@@ -108,6 +119,15 @@ __all__ = [
     "ATTEMPT_FINISHED",
     "ATTEMPT_STARTED",
     "CIRCUIT_BREAKER",
+    "CI_FAILURE_FETCHED",
+    "CI_FAILURE_IGNORED",
+    "CI_FAILURE_READY",
+    "CI_FAILURE_RECEIVED",
+    "CI_MODE_DOWNGRADED",
+    "CI_REPAIR_STARTED",
+    "CI_VERIFICATION_FAILED",
+    "CI_VERIFICATION_PASSED",
+    "CI_VERIFICATION_STARTED",
     "DEPENDENTS_BLOCKED",
     "ENGINE_STARTED",
     "ENGINE_STOPPED",

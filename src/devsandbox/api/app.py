@@ -19,7 +19,7 @@ from ..common.logging import get_logger
 from .container import AppContainer
 from .errors import error_response, register_error_handlers
 from .metrics import CONTENT_TYPE, HttpMetrics
-from .routes import artifacts, events, plans, projects, reports, system, tasks
+from .routes import artifacts, ci, events, plans, projects, reports, system, tasks
 from .tokens import TokenStore, tokens_from_settings
 
 _log = get_logger("devsandbox.api")
@@ -37,6 +37,14 @@ _EXPENSIVE_SUFFIXES = {
     "retry",
     "gc",
 }
+
+# The signed webhook is the only unauthenticated ``/v1`` operation.  Its exact
+# path is exempt from bearer auth; HMAC verification happens in the route.
+_PUBLIC_WEBHOOK_PATH = "/v1/ci/github/webhook"
+
+
+def _is_public_webhook(method: str, path: str) -> bool:
+    return method == "POST" and path.rstrip("/") == _PUBLIC_WEBHOOK_PATH
 
 
 class _RateLimiter:
@@ -172,6 +180,7 @@ def create_app(
     app.include_router(reports.router, prefix="/v1")
     app.include_router(artifacts.router, prefix="/v1")
     app.include_router(system.router, prefix="/v1")
+    app.include_router(ci.router, prefix="/v1")
 
     def _openapi() -> dict[str, Any]:
         """Add the bearer scheme enforced by the middleware to the schema."""
@@ -194,7 +203,7 @@ def create_app(
             ),
         }
         schema["security"] = [{"BearerAuth": []}]
-        for probe in ("/healthz", "/readyz"):
+        for probe in ("/healthz", "/readyz", "/v1/ci/github/webhook"):
             for operation in schema.get("paths", {}).get(probe, {}).values():
                 if isinstance(operation, dict):
                     operation["security"] = []
@@ -232,7 +241,12 @@ def create_app(
             store = app.state.token_store
             expected = store.tokens if isinstance(store, TokenStore) else ()
             provided = _bearer_token(request)
-            if not expected or provided is None or not _matches_any_token(provided, expected):
+            authenticated = (
+                expected and provided is not None and _matches_any_token(provided, expected)
+            )
+            if _is_public_webhook(request.method, request.url.path):
+                pass
+            elif not authenticated:
                 return record(
                     error_response(
                         request,
@@ -241,7 +255,7 @@ def create_app(
                         "missing or invalid bearer token",
                     )
                 )
-            if _is_expensive(request.method, request.url.path):
+            elif _is_expensive(request.method, request.url.path):
                 limiter: _RateLimiter = app.state.rate_limiter
                 if not limiter.allow(_client_key(request)):
                     limited = error_response(

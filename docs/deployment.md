@@ -487,6 +487,27 @@ limiting if you scale horizontally. The bundled per-IP limiter is a coarse
 flood control, not a substitute for the app's authenticated expensive-endpoint
 limiter.
 
+### CI repair webhook ingress
+
+If `ci_fix.enabled=true` and you receive GitHub webhooks, expose **only**
+`POST /v1/ci/github/webhook` through the TLS proxy; keep the rest of `/v1`
+behind the bearer token and your normal network controls. The route is
+authenticated by `X-Hub-Signature-256`, not by `Authorization`.
+
+Requirements for the proxy:
+
+- forward the raw request body unchanged and preserve `Content-Type`,
+  `X-GitHub-Event`, `X-GitHub-Delivery`, and `X-Hub-Signature-256`;
+- set `client_max_body_size` at least `ci_fix.max_webhook_bytes` (default
+  1 MiB) and make sure the edge rate limiter does not drop normal webhook
+  bursts;
+- do not retry a delivered webhook yourself; GitHub retries deliveries, and the
+  app deduplicates by `X-GitHub-Delivery` and run id.
+
+With no public ingress, leave the route closed and run `devsandbox ci scan`
+from a cron/systemd timer instead. See
+[ci-fix.md](ci-fix.md#4-no-public-ingress-scheduled-scan).
+
 ### Rotating the bearer token
 
 The primary token is `DEVSANDBOX_API_TOKEN` (or `DEVSANDBOX_API__TOKEN`).
@@ -559,6 +580,10 @@ authentication failures never consume a bucket.
       contain `Authorization`.
 - [ ] Expensive-endpoint rate limiting is verified (`429` + `Retry-After`). If
       the API runs multiple processes, ingress rate limiting is configured too.
+- [ ] If CI repair is enabled, the GitHub webhook secret is configured, the
+      public ingress forwards only `/v1/ci/github/webhook` with the raw body
+      and signature headers, and `ci_fix.allowed_repositories` is narrow. See
+      [ci-fix.md](ci-fix.md).
 - [ ] Database backups are scheduled (systemd timer or cron), verified with
       `--require-manifest`, shipped off-host together with their `.json`
       sidecars, and a restore rehearsal has succeeded recently. Per-project
@@ -571,6 +596,7 @@ authentication failures never consume a bucket.
 
 - [security-review.md](security-review.md) — threat model, findings, residual
   risks.
+- [ci-fix.md](ci-fix.md) — CI repair setup, ingress, operations, and limits.
 - [images.md](images.md) — digest pinning and image upgrades.
 - [sandbox.md](sandbox.md) — container isolation and network policy.
 - [drills.md](drills.md) — Docker/PostgreSQL/disk failure drills.

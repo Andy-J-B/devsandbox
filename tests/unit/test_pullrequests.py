@@ -311,6 +311,130 @@ async def test_github_draft_payload() -> None:
 
 
 @pytest.mark.asyncio
+async def test_github_mark_ready_clears_the_draft_flag() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.method == "PATCH"
+        assert request.url.path == "/repos/acme/demo/pulls/7"
+        assert json.loads(request.content) == {"draft": False}
+        return httpx.Response(
+            200,
+            json={"number": 7, "html_url": "https://github.com/acme/demo/pull/7"},
+        )
+
+    service = PullRequestService(
+        _settings(draft=True), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.mark_ready(_spec(), 7)
+
+    assert result.status == "ready"
+    assert result.number == 7
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_gitlab_mark_ready_removes_the_draft_prefix() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "PUT"
+        assert "/projects/acme%2Fdemo/merge_requests/4" in str(request.url)
+        body = json.loads(request.content)
+        assert body["title"] == "DevSandbox: Demo"
+        assert request.headers["private-token"] == TOKEN
+        return httpx.Response(
+            200,
+            json={
+                "iid": 4,
+                "web_url": "https://gitlab.com/acme/demo/-/merge_requests/4",
+            },
+        )
+
+    service = PullRequestService(
+        _settings(draft=True),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await service.mark_ready(_spec(repo_url="https://gitlab.com/acme/demo.git"), 4)
+
+    assert result.status == "ready"
+    assert result.provider == "gitlab"
+
+
+@pytest.mark.asyncio
+async def test_mark_ready_respects_disabled_policy() -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    service = PullRequestService(
+        _settings(enabled=False), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.mark_ready(_spec(), 7)
+
+    assert result.status == "skipped"
+    assert called is False
+
+
+@pytest.mark.asyncio
+async def test_mark_ready_errors_are_redacted() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json={"message": f"bad gateway for {TOKEN}"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.mark_ready(_spec(), 7)
+
+    assert result.status == "error"
+    assert TOKEN not in result.detail
+    assert "[REDACTED]" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_github_comment_posts_a_redacted_body() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/repos/acme/demo/issues/7/comments"
+        body = json.loads(request.content)
+        assert body["body"].startswith("Remote CI passed for abc123")
+        assert TOKEN not in body["body"]
+        assert "[REDACTED]" in body["body"]
+        return httpx.Response(201, json={"html_url": "https://github.com/acme/demo/pull/7#c1"})
+
+    service = PullRequestService(
+        _settings(), secret_resolver=_Resolver(), transport=_transport(handler)
+    )
+    result = await service.comment(_spec(), 7, f"Remote CI passed for abc123 {TOKEN}")
+
+    assert result.status == "commented"
+    assert TOKEN not in result.detail
+
+
+@pytest.mark.asyncio
+async def test_gitlab_comment_posts_a_note() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert "/projects/acme%2Fdemo/merge_requests/4/notes" in str(request.url)
+        assert json.loads(request.content)["body"] == "Remote CI passed"
+        return httpx.Response(201, json={"id": 1})
+
+    service = PullRequestService(
+        _settings(),
+        secret_resolver=_Resolver(),
+        transport=_transport(handler),
+    )
+    result = await service.comment(
+        _spec(repo_url="https://gitlab.com/acme/demo.git"), 4, "Remote CI passed"
+    )
+
+    assert result.status == "commented"
+
+
+@pytest.mark.asyncio
 async def test_gitlab_creates_merge_request_for_nested_group() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert "/projects/group%2Fsub%2Frepo/merge_requests" in str(request.url)

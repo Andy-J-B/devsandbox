@@ -136,6 +136,7 @@ async def project_view(session: AsyncSession, project: ProjectModel) -> ProjectS
         repo_source=repo_source_label(project),
         repo_path=project.repo_path,
         main_branch=project.main_branch,
+        base_branch=project.base_branch,
         staging_branch=project.staging_branch,
         active_plan_id=project.active_plan_id,
         counts=task_counts(tasks),

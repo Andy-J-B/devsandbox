@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import httpx
 
 from ..common.redaction import get_redactor
@@ -15,6 +17,16 @@ from .remote import (
     detect_provider,
     parse_remote_url,
 )
+
+
+@dataclass(frozen=True)
+class _Target:
+    """Resolved provider, remote, API base, and token for one request."""
+
+    provider: ProviderKind
+    remote: RemoteRepository
+    api_base: str
+    token: str
 
 
 class PullRequestService:
@@ -40,6 +52,44 @@ class PullRequestService:
 
     async def ensure_pull_request(self, spec: PullRequestSpec) -> PullRequestResult:
         """Create a PR/MR for ``spec.head_branch`` unless one is already open."""
+        target = await self._prepare(spec)
+        if isinstance(target, PullRequestResult):
+            return target
+        config = self._settings.pull_requests
+        title = get_redactor().redact_text(_render_title(config.title_template, spec))
+        prepared = spec.model_copy(update={"title": title, "draft": config.draft or spec.draft})
+        client = self._client(target)
+        result = await client.ensure(target.remote, prepared)
+        return self._redact_result(result)
+
+    async def mark_ready(self, spec: PullRequestSpec, number: int) -> PullRequestResult:
+        """Clear the draft flag on an already-open PR/MR (never merges it)."""
+        if number <= 0:
+            return PullRequestResult(status="error", detail="invalid pull request number")
+        target = await self._prepare(spec)
+        if isinstance(target, PullRequestResult):
+            return target
+        config = self._settings.pull_requests
+        title = get_redactor().redact_text(_render_title(config.title_template, spec))
+        prepared = spec.model_copy(update={"title": title})
+        client = self._client(target)
+        result = await client.mark_ready(target.remote, prepared, number)
+        return self._redact_result(result)
+
+    async def comment(self, spec: PullRequestSpec, number: int, body: str) -> PullRequestResult:
+        """Post a deterministic, redacted comment on an open PR/MR."""
+        if number <= 0:
+            return PullRequestResult(status="error", detail="invalid pull request number")
+        target = await self._prepare(spec)
+        if isinstance(target, PullRequestResult):
+            return target
+        clean = get_redactor().redact_text(body)[:4_000]
+        client = self._client(target)
+        result = await client.comment(target.remote, spec, number, clean)
+        return self._redact_result(result)
+
+    async def _prepare(self, spec: PullRequestSpec) -> _Target | PullRequestResult:
+        """Apply policy gates and resolve provider/credentials, or return why not."""
         config = self._settings.pull_requests
         if not config.enabled:
             return PullRequestResult(
@@ -93,16 +143,19 @@ class PullRequestService:
                     f"cannot resolve pull request token: {type(exc).__name__}: {exc}"
                 ),
             )
-        title = get_redactor().redact_text(_render_title(config.title_template, spec))
-        prepared = spec.model_copy(update={"title": title, "draft": config.draft or spec.draft})
-        client = _client_for(
-            provider,
-            api_base=api_base,
-            token=token,
-            timeout=config.timeout_seconds,
+        return _Target(provider=provider, remote=remote, api_base=api_base, token=token)
+
+    def _client(self, target: _Target) -> GitHubPullRequests | GitLabPullRequests:
+        return _client_for(
+            target.provider,
+            api_base=target.api_base,
+            token=target.token,
+            timeout=self._settings.pull_requests.timeout_seconds,
             transport=self._transport,
         )
-        result = await client.ensure(remote, prepared)
+
+    @staticmethod
+    def _redact_result(result: PullRequestResult) -> PullRequestResult:
         result.detail = get_redactor().redact_text(result.detail)
         if result.url is not None:
             result.url = get_redactor().redact_text(result.url)

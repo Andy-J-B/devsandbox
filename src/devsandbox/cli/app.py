@@ -55,6 +55,12 @@ db_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(db_app, name="db")
+ci_app = typer.Typer(
+    name="ci",
+    help="CI failure intake and inspection for autonomous repair.",
+    no_args_is_help=True,
+)
+app.add_typer(ci_app, name="ci")
 
 
 @dataclass
@@ -1389,6 +1395,217 @@ def pause_task(ctx: typer.Context, task: str = typer.Argument(...)) -> None:
 def resume_task(ctx: typer.Context, task: str = typer.Argument(...)) -> None:
     """Resume a paused task."""
     _task_hold(ctx, task, "resume-task")
+
+
+def _print_ci_results(payload: dict[str, Any], state: CliState) -> None:
+    if state.json_output:
+        _emit_json(payload)
+        return
+    results = payload.get("results") or []
+    if not results:
+        console.print("no CI failures found")
+        return
+    console.print(
+        _table(
+            "CI failures",
+            ["Failure", "Status", "Reason"],
+            [
+                [item.get("failure_id"), item.get("status"), item.get("reason") or ""]
+                for item in results
+            ],
+        )
+    )
+
+
+@ci_app.command("ingest")
+def ci_ingest(
+    ctx: typer.Context,
+    repo: str = typer.Option(..., "--repo", help="Repository, e.g. owner/name."),
+    run_id: int | None = typer.Option(None, "--run-id", help="Workflow run id to ingest."),
+    lookback_minutes: int = typer.Option(
+        60, "--lookback-minutes", min=1, help="Scan window when --run-id is omitted."
+    ),
+) -> None:
+    """Ingest one workflow run, or scan recent default-branch failures."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.ingest_ci_failure(
+                repo, run_id=run_id, lookback_minutes=lookback_minutes
+            )
+
+    try:
+        payload = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    _print_ci_results(payload, state)
+
+
+@ci_app.command("scan")
+def ci_scan(
+    ctx: typer.Context,
+    repo: str = typer.Option(..., "--repo", help="Repository, e.g. owner/name."),
+    lookback_minutes: int = typer.Option(
+        60, "--lookback-minutes", min=1, help="How far back to scan for failures."
+    ),
+) -> None:
+    """Scan recent failed default-branch runs (no-public-ingress fallback)."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.ingest_ci_failure(repo, lookback_minutes=lookback_minutes)
+
+    try:
+        payload = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    _print_ci_results(payload, state)
+
+
+@ci_app.command("list")
+def ci_list(
+    ctx: typer.Context,
+    status: str | None = typer.Option(None, "--status", help="Filter by failure status."),
+    repository: str | None = typer.Option(
+        None, "--repository", "--repo", help="Filter by repository."
+    ),
+    limit: int = typer.Option(100, "--limit", min=1, max=500),
+) -> None:
+    """List CI failures newest first."""
+    state = _state(ctx)
+
+    async def _run() -> list[dict[str, Any]]:
+        async with _client(state) as client:
+            return await client.list_ci_failures(status=status, repository=repository, limit=limit)
+
+    try:
+        rows = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(rows)
+        return
+    if not rows:
+        console.print("no CI failures recorded")
+        return
+    console.print(
+        _table(
+            "CI failures",
+            ["Id", "Repository", "Run", "Workflow", "Status", "Branch", "Verification"],
+            [
+                [
+                    row.get("id"),
+                    row.get("repository"),
+                    row.get("run_id"),
+                    row.get("workflow_name"),
+                    row.get("status"),
+                    row.get("head_branch"),
+                    row.get("verification_status") or "",
+                ]
+                for row in rows
+            ],
+        )
+    )
+
+
+@ci_app.command("show")
+def ci_show(ctx: typer.Context, failure_id: str = typer.Argument(...)) -> None:
+    """Show one failure and its bounded, redacted diagnostics."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.get_ci_failure(failure_id)
+
+    try:
+        detail = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(detail)
+        return
+
+    fields: list[list[Any]] = [
+        ["id", detail.get("id")],
+        ["repository", detail.get("repository")],
+        ["run", f"{detail.get('run_id')} (attempt {detail.get('run_attempt')})"],
+        ["workflow", detail.get("workflow_name")],
+        ["event", detail.get("event")],
+        ["conclusion", detail.get("conclusion")],
+        ["branch", detail.get("head_branch")],
+        ["sha", detail.get("head_sha")],
+        ["status", detail.get("status")],
+        ["reason", detail.get("reason") or ""],
+        ["project", detail.get("project_id") or ""],
+        ["pull request", detail.get("pr_url") or ""],
+        [
+            "verification",
+            " ".join(
+                value
+                for value in (
+                    detail.get("verification_status"),
+                    detail.get("verification_sha"),
+                )
+                if value
+            ),
+        ],
+        ["updated", detail.get("updated_at")],
+    ]
+    console.print(_table(f"CI failure {failure_id}", ["Field", "Value"], fields))
+
+    diagnostics = detail.get("diagnostics") or {}
+    jobs = diagnostics.get("jobs") or []
+    if jobs:
+        console.print(
+            _table(
+                "Failed jobs",
+                ["Job", "Conclusion", "Commands", "Log bytes"],
+                [
+                    [
+                        job.get("name"),
+                        job.get("conclusion") or "",
+                        ", ".join(job.get("commands") or []),
+                        job.get("log_bytes") or 0,
+                    ]
+                    for job in jobs
+                ],
+            )
+        )
+    commands = diagnostics.get("failing_commands") or []
+    if commands:
+        console.print("[bold]Failing commands[/bold]")
+        for command in commands:
+            console.print(f"- {command}")
+    excerpt = diagnostics.get("error_excerpt")
+    if excerpt:
+        console.print("[bold]Error excerpt[/bold]")
+        typer.echo(excerpt)
+
+
+@ci_app.command("retry")
+def ci_retry(ctx: typer.Context, failure_id: str = typer.Argument(...)) -> None:
+    """Requeue a failed or ignored failure (rate-limit budgets are not reset)."""
+    state = _state(ctx)
+
+    async def _run() -> dict[str, Any]:
+        async with _client(state) as client:
+            return await client.retry_ci_failure(failure_id)
+
+    try:
+        result = asyncio.run(_run())
+    except CliError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(code=2) from exc
+    if state.json_output:
+        _emit_json(result)
+        return
+    console.print(f"CI failure {result.get('failure_id')}: [bold]{result.get('status')}[/bold]")
 
 
 def main() -> None:

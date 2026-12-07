@@ -24,7 +24,10 @@ restrictions, and integrates validated changes into the **staging branch**
   initial import commit on `main`. Remote URL: `clone --mirror` with
   credentials read from host env via a per-subprocess credential helper
   (never embedded in the URL). Creates `devsandbox/<project_id>/staging`
-  from the base ref if missing.
+  from the base ref if missing. A base ref may be a full 40-character commit
+  SHA (CI repair pins one): if `rev-parse` cannot resolve it, the manager
+  fetches `origin` once before failing, so a commit created after the initial
+  mirror is still usable.
 - `create_workspace(repo, attempt_id, base_ref) -> Workspace` — per-attempt
   clone based on the current staging head (falling back to `base_ref`).
   Uses `clone --local --no-hardlinks` so the agent cannot write to the

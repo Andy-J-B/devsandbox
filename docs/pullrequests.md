@@ -63,15 +63,34 @@ Environment equivalents use the usual nested form, for example
    `security.allow_push` is set.
 2. Only if the push succeeded and `pull_requests.enabled` is set, it looks for
    an open PR/MR whose source branch is the staging branch.
-3. If none exists, it creates one against the project's main branch (or the
-   configured `base_branch`). Repeated calls — one per integrated task, or after
-   a restart — return the existing PR instead of creating duplicates.
+3. If none exists, it creates one against the project's `base_branch` when
+   set (CI repair records the failing run's base), then the configured
+   `pull_requests.base_branch`, then `main`. Repeated calls — one per
+   integrated task, or after a restart — return the existing PR instead of
+   creating duplicates.
 4. The attempt records a `pull_request.finished` audit event with
    `status` (`created`, `existing`, `skipped`, or `error`), provider, number,
    URL, source/target branch, and a redacted detail. A PR failure, timeout, or
    missing token never fails the already-validated task.
 5. A later integration retries push and PR creation; the existing-branch lookup
    makes that idempotent.
+
+### Draft and ready-for-review
+
+`pull_requests.draft=true` creates every PR/MR as a draft (GitHub
+`draft: true`; GitLab `Draft:` title prefix). A draft never merges
+automatically. `PullRequestService.mark_ready(spec, number)` clears the draft
+flag only after independent remote-CI verification:
+
+- GitHub: `PATCH /repos/{owner}/{repo}/pulls/{number}` with `{"draft": false}`.
+- GitLab: `PUT /projects/{path}/merge_requests/{iid}` with the title's
+  `Draft:`/`WIP:` prefix removed.
+
+Both operations use the same policy gates, provider detection, and secret
+resolution as creation; failures are returned (redacted) and never merge.
+After a CI repair passes remote verification, `PullRequestService.comment(spec,
+number, body)` posts a deterministic, redacted comment with the original and
+verification run URLs (GitHub issue comment, GitLab MR note).
 
 Operators can trigger the same idempotent path explicitly:
 

@@ -205,6 +205,11 @@ def _iter_git_config_entries(text: str) -> Iterator[tuple[str, str | None]]:
             yield section, key
 
 
+def _is_full_sha(value: str) -> bool:
+    """Return whether ``value`` is a full git commit SHA."""
+    return len(value) == 40 and all(character in "0123456789abcdefABCDEF" for character in value)
+
+
 @dataclass(frozen=True)
 class IntegrationCandidate:
     """A prepared (but not yet committed) staging integration.
@@ -589,10 +594,17 @@ class GitManagerImpl:
             return PushResult(pushed=False, detail="no remote URL configured")
         if self._checkpoint is not None:
             await self._checkpoint("before_push")
+        helper_args, env, helper_path = self._credential_helper()
         try:
-            await run_git(["push", repo.url, branch], cwd=repo.path)
+            await run_git(
+                ["push", *helper_args, repo.url, branch],
+                cwd=repo.path,
+                env=env or None,
+            )
         except GitCommandError as exc:
             return PushResult(pushed=False, detail=str(exc))
+        finally:
+            self._discard_credential_helper(helper_path)
         if self._checkpoint is not None:
             # The push already succeeded.  A crash after this point is safe to
             # retry because push is non-force and the remote ref is unchanged.
@@ -663,8 +675,24 @@ class GitManagerImpl:
             return lock
 
     async def _ensure_staging_branch(self, bare_path: Path, project_id: str, base_ref: str) -> None:
-        """Create ``devsandbox/<project>/staging`` from base_ref if missing."""
-        base_res = await run_git(["rev-parse", "--verify", base_ref], cwd=bare_path)
+        """Create ``devsandbox/<project>/staging`` from base_ref if missing.
+
+        CI repair pins a full commit SHA.  A mirror clone normally contains it,
+        but the fallback fetches the remote once before failing so an exact-SHA
+        repair does not depend on which refs the initial mirror happened to
+        advertise.
+        """
+        try:
+            base_res = await run_git(
+                ["rev-parse", "--verify", f"{base_ref}^{{commit}}"], cwd=bare_path
+            )
+        except GitCommandError:
+            if not _is_full_sha(base_ref):
+                raise
+            await self._fetch_remote_refs(bare_path)
+            base_res = await run_git(
+                ["rev-parse", "--verify", f"{base_ref}^{{commit}}"], cwd=bare_path
+            )
         base_commit = base_res.stdout.strip()
         staging_branch = f"{_BRANCH_PREFIX}/{project_id}/staging"
         staging_ref = f"refs/heads/{staging_branch}"
@@ -675,6 +703,14 @@ class GitManagerImpl:
         except GitCommandError:
             pass
         await run_git(["update-ref", staging_ref, base_commit], cwd=bare_path)
+
+    async def _fetch_remote_refs(self, bare_path: Path) -> None:
+        """Fetch ``origin`` once so an exact SHA can become resolvable."""
+        remotes = await run_git(["remote"], cwd=bare_path)
+        names = [line.strip() for line in remotes.stdout.splitlines() if line.strip()]
+        if "origin" not in names:
+            raise GitError("cannot resolve the pinned commit: no origin remote to fetch")
+        await run_git(["fetch", "--no-tags", "origin"], cwd=bare_path)
 
     async def _resolve_base_commit(self, repo: RepoHandle, base_ref: str) -> str | None:
         staging_head = await self.staging_head(repo)
@@ -867,24 +903,38 @@ class GitManagerImpl:
                 await run_git(["clone", "--bare", str(tmp_path), str(bare_path)])
 
     async def _init_from_url(self, bare_path: Path, url: str, ref: str) -> None:
-        env: dict[str, str] = {}
-        helper_args: list[str] = []
-        cred_user = os.environ.get("DEVSANDBOX_GIT_USERNAME")
-        cred_pass = os.environ.get("DEVSANDBOX_GIT_PASSWORD")
-        if cred_user or cred_pass:
-            helper_path = self._write_credential_helper()
-            helper_args = ["-c", f"credential.helper={helper_path}"]
-            env["DEVSANDBOX_GIT_USERNAME"] = cred_user or ""
-            env["DEVSANDBOX_GIT_PASSWORD"] = cred_pass or ""
+        helper_args, env, helper_path = self._credential_helper()
         try:
             await run_git(
                 ["clone", "--mirror", *helper_args, url, str(bare_path)],
                 env=env or None,
             )
         finally:
-            for p in list(self._cred_helper_paths):
-                with contextlib.suppress(OSError):
-                    os.unlink(p)
+            self._discard_credential_helper(helper_path)
+
+    def _credential_helper(self) -> tuple[list[str], dict[str, str], Path | None]:
+        """Return git args/env for host credentials, or empty values when unset."""
+        cred_user = os.environ.get("DEVSANDBOX_GIT_USERNAME")
+        cred_pass = os.environ.get("DEVSANDBOX_GIT_PASSWORD")
+        if not (cred_user or cred_pass):
+            return [], {}, None
+        helper_path = Path(self._write_credential_helper())
+        return (
+            ["-c", f"credential.helper={helper_path}"],
+            {
+                "DEVSANDBOX_GIT_USERNAME": cred_user or "",
+                "DEVSANDBOX_GIT_PASSWORD": cred_pass or "",
+            },
+            helper_path,
+        )
+
+    def _discard_credential_helper(self, helper_path: Path | None) -> None:
+        if helper_path is None:
+            return
+        with contextlib.suppress(OSError):
+            helper_path.unlink()
+        with contextlib.suppress(ValueError):
+            self._cred_helper_paths.remove(str(helper_path))
 
     def _write_credential_helper(self) -> str:
         helper_dir = Path(tempfile.gettempdir()) / "devsandbox-cred-helpers"

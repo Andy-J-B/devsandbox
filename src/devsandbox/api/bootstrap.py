@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import docker
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from ..agents.fake import FakeScriptAdapter
@@ -21,6 +22,8 @@ from ..agents.secrets import SecretProvider
 from ..agents.usage import SqlUsageStore
 from ..audit.shipper import AuditShipper
 from ..audit.sinks import AuditSink, JsonlFileSink, WebhookSink
+from ..cifix.github import GitHubActionsClient
+from ..cifix.service import CIFixService, CIFixWorker
 from ..common.types import RepoHandle
 from ..config.policy import SecurityPolicy
 from ..config.settings import DevSandboxSettings, get_settings
@@ -28,6 +31,7 @@ from ..context.manager import ContextManagerImpl
 from ..context.store import ArtifactStore
 from ..db.models import ContextArtifactModel
 from ..db.repositories import ArtifactRepo
+from ..gitmgr.interfaces import GitManager
 from ..gitmgr.manager import GitManagerImpl
 from ..orchestrator.engine import OrchestratorEngine
 from ..orchestrator.models import OrchestratorConfig
@@ -37,6 +41,7 @@ from ..planner.models import FailureRecord as PlannerFailureRecord
 from ..planner.models import Plan
 from ..planner.service import PlanService
 from ..planner.templates import TemplatePlanner
+from ..pullrequests.interfaces import PullRequestManager
 from ..pullrequests.service import PullRequestService
 from ..sandbox.interfaces import SandboxManager
 from ..sandbox.manager import DockerSandboxManager
@@ -145,6 +150,50 @@ def _build_audit_shipper(
         retry_backoff_seconds=audit.retry_backoff_seconds,
         max_payload_bytes=audit.max_payload_bytes,
     )
+
+
+def _build_ci_fix(
+    settings: DevSandboxSettings,
+    session_factory: async_sessionmaker[AsyncSession],
+    projects: ProjectService,
+    policy: SecurityPolicy,
+    data_root: Path,
+    git: GitManager,
+    pull_requests: PullRequestManager,
+) -> tuple[CIFixService | None, CIFixWorker | None, SecretStr | None]:
+    """Build CI repair intake when explicitly enabled by operator policy.
+
+    Disabled is the default and leaves the webhook routes returning a
+    policy-ignore response without constructing any GitHub client.
+    """
+    config = settings.ci_fix
+    if not config.enabled:
+        return None, None, None
+    if not config.token_ref or not config.webhook_secret_ref:  # pragma: no cover
+        raise ValueError("ci_fix token and webhook secret refs are required when enabled")
+    secrets = SecretProvider(settings)
+    token = secrets.resolve(config.token_ref)
+    webhook_secret = secrets.resolve(config.webhook_secret_ref)
+    provider = GitHubActionsClient(
+        api_base=config.api_base,
+        token=token.get_secret_value(),
+        timeout=config.api_timeout_seconds,
+        max_log_bytes=config.max_log_bytes,
+        max_log_lines=config.max_log_lines,
+        redirect_hosts=config.log_redirect_hosts,
+    )
+    service = CIFixService(
+        session_factory,
+        projects=projects,
+        policy=policy,
+        settings=settings,
+        provider=provider,
+        data_root=data_root,
+        git=git,
+        pull_requests=pull_requests,
+    )
+    worker = CIFixWorker(service, interval_seconds=config.worker_interval_seconds)
+    return service, worker, webhook_secret
 
 
 def _make_agent(
@@ -276,6 +325,9 @@ def build_container(
     )
 
     audit_shipper = _build_audit_shipper(resolved, session_factory, data_root)
+    ci_fix, ci_worker, ci_webhook_secret = _build_ci_fix(
+        resolved, session_factory, projects, policy, data_root, git, pull_requests
+    )
 
     return AppContainer(
         settings=resolved,
@@ -288,6 +340,9 @@ def build_container(
         storage=storage,
         docker_ping=_docker_ping,
         audit_shipper=audit_shipper,
+        ci_fix=ci_fix,
+        ci_worker=ci_worker,
+        ci_webhook_secret=ci_webhook_secret,
         extra={"sql_engine": sql_engine, "sandbox": sandbox, "agent": agent},
     )
 

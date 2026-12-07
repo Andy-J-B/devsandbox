@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..cifix.models import CIDiagnostics
 from ..common.types import CheckSpec, ProjectMode, RepoSource, ResourceProfile
 from ..reporting.models import ReportCounts
 
@@ -44,6 +45,7 @@ class ProjectSummary(BaseModel):
     repo_source: str | None = None
     repo_path: str | None = None
     main_branch: str
+    base_branch: str | None = None
     staging_branch: str
     active_plan_id: str | None = None
     counts: ReportCounts = Field(default_factory=ReportCounts)
@@ -117,7 +119,7 @@ class TaskPauseResponse(BaseModel):
 class PullRequestResponse(BaseModel):
     """Result of the idempotent pull/merge request endpoint."""
 
-    status: Literal["created", "existing", "skipped", "error"]
+    status: Literal["created", "existing", "ready", "commented", "skipped", "error"]
     provider: str = ""
     number: int | None = None
     url: str | None = None
@@ -277,17 +279,75 @@ class SystemBootstrap(BaseModel):
     projects: int = 0
 
 
+class ManualCIFailureRequest(BaseModel):
+    """Manual CI ingest request; omit ``run_id`` to scan recent failures."""
+
+    repository: str = Field(min_length=3, max_length=255)
+    run_id: int | None = Field(default=None, ge=1)
+    lookback_minutes: int = Field(default=60, ge=1, le=1_440)
+
+
+class CIFailureIngestResult(BaseModel):
+    """One ingest/dedupe/ignore outcome."""
+
+    failure_id: str
+    status: Literal["accepted", "ignored", "duplicate"]
+    reason: str | None = None
+
+
+class CIFailureIngestResponse(BaseModel):
+    """Results for a manual ingest or scan request."""
+
+    results: list[CIFailureIngestResult] = Field(default_factory=list)
+
+
+class CIFailureSummary(BaseModel):
+    """CI failure list row and detail header."""
+
+    id: str
+    repository: str
+    run_id: int
+    run_attempt: int
+    workflow_name: str
+    workflow_path: str | None = None
+    event: str
+    conclusion: str
+    head_branch: str
+    head_sha: str
+    base_branch: str
+    status: str
+    reason: str | None = None
+    project_id: str | None = None
+    pr_url: str | None = None
+    verification_sha: str | None = None
+    verification_status: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class CIFailureDetail(CIFailureSummary):
+    """Full redacted diagnostics for one failure."""
+
+    diagnostics: CIDiagnostics | None = None
+    log_path: str | None = None
+
+
 __all__ = [
     "ApiErrorBody",
     "ApiErrorEnvelope",
     "ApproveRequest",
     "AttemptDetail",
     "AttemptSummary",
+    "CIFailureDetail",
+    "CIFailureIngestResponse",
+    "CIFailureIngestResult",
+    "CIFailureSummary",
     "EngineStatusView",
     "EventRecord",
     "HealthResponse",
     "HostResourcesView",
     "LogChunk",
+    "ManualCIFailureRequest",
     "ModeChangeRequest",
     "ProjectSummary",
     "RejectRequest",

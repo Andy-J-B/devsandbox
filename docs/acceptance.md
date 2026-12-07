@@ -70,6 +70,33 @@ available.
 | 12 | Respect timeouts, OOM limits, host-pressure deferrals, and the concurrency cap. | `test_e11_agent_timeout_is_killed_and_fails`; `test_e11_memory_hog_is_oom_killed`; `test_e11_pressure_defers_scheduling` (`PRESSURE`); `test_e12_conflict_is_retried_on_new_staging_head` (`peak_active == 2`); `tests/security/test_resource_abuse.py` | Pass |
 | 13 | Run autonomous mode across a multi-task DAG with a bounded replan, and emit a final report containing changes, tests, failures, outstanding work, and split costs. | `test_e13_autonomous_dag_with_bounded_replan` (4-task DAG, one failure, `max_replans=1`); `test_e14_report_contains_changes_failures_and_costs`; `tests/integration/test_reporting_golden.py` | Pass |
 
+## CI repair acceptance (plan 13)
+
+These criteria are additive to the MVP matrix and are covered by the focused
+CI-repair unit, integration, and E2E suites. They do not require Docker or a
+live GitHub account; the E2E test uses the real webhook route, the real
+execution engine, and fakes for GitHub, Git transport, and the agent.
+
+| # | Criterion | Primary evidence | Result |
+|---|---|---|---|
+| C1 | A signed `workflow_run` failure on an allowlisted default branch produces exactly one repair project at the exact failing SHA; forged, replayed, oversized, and unsupported events are rejected or ignored without writes. | `tests/integration/test_ci_fix_api.py::test_webhook_is_unauthenticated_but_signature_required`, `::test_webhook_duplicate_delivery_is_idempotent`, `::test_webhook_rejects_oversized_body`; `tests/unit/test_cifix_webhook.py`; `tests/integration/test_cifix_service.py::test_ingest_is_idempotent_by_delivery_and_run` | Pass |
+| C2 | `dry_run` records redacted diagnostics without creating a project; supervised mode waits for approval; autonomous mode is downgraded when policy forbids autonomy. | `tests/integration/test_cifix_service.py::test_dry_run_records_diagnostics_without_creating_a_project`, `::test_supervised_repair_waits_for_approval`; `tests/unit/test_cifix_webhook.py::test_intake_honours_dry_run_and_supervised_mode` | Pass |
+| C3 | The previously failing command is a required local check, workflow/devsandbox paths are restricted, and CI logs remain delimited untrusted data. | `tests/unit/test_cifix_planner.py`; `tests/unit/test_cifix_security.py::test_prompt_injection_stays_inside_the_untrusted_block`, `::test_command_checks_rejects_newline_null_and_oversized_injection` | Pass |
+| C4 | Logs, tokens, and diagnostics are bounded and redacted; zip/redirect/SSRF and oversized payloads fail closed. | `tests/unit/test_cifix_normalize.py`; `tests/unit/test_cifix_github.py` (redirect allowlist, second redirect, zip, caps, error redaction); `tests/unit/test_cifix_security.py::test_registered_secrets_are_redacted_from_spec_and_task` | Pass |
+| C5 | Hourly/per-commit budgets and dedupe limit repairs; duplicate runs and same-commit workflows do not multiply projects. | `tests/integration/test_cifix_service.py::test_ingest_enforces_hourly_and_commit_limits`; `tests/integration/test_ci_fix_api.py::test_webhook_duplicate_delivery_is_idempotent` | Pass |
+| C6 | A completed repair opens one draft PR/MR; only an exact staging-SHA remote-CI pass marks it ready and comments. | `tests/integration/test_cifix_service.py::test_verified_repair_marks_the_draft_pr_ready`; `tests/integration/test_ci_fix_api.py::test_webhook_correlates_a_repair_branch_by_exact_sha` | Pass |
+| C7 | Remote failure keeps the PR draft, starts at most one continuation repair, then becomes `failed_remote_ci`; unmatched `devsandbox/*` runs never create projects. | `tests/integration/test_cifix_service.py::test_remote_ci_failure_is_terminal_when_continuation_is_disabled`, `::test_remote_ci_failure_starts_one_continuation_repair`; `tests/integration/test_ci_fix_api.py::test_webhook_ignores_unmatched_repair_branch_runs` | Pass |
+| C8 | The whole seam works end to end: signed webhook → repair task → real engine with fakes → staging → draft PR → signed verification → ready; no PR exists before completion. | `tests/integration/test_cifix_e2e.py::test_full_webhook_to_draft_pr_to_verification_flow` | Pass |
+| C9 | CLI and API expose intake/list/detail/retry, and a disabled feature writes no CI state. | `tests/integration/test_cli.py::test_ci_commands_ingest_scan_list_show_and_retry`; `tests/integration/test_ci_fix_api.py::test_manual_ingest_scan_list_detail_and_retry`, `::test_disabled_intake_ignores_webhook_and_rejects_manual_ingest` | Pass |
+
+Run just this slice:
+
+```bash
+pytest -q tests/unit/test_cifix_*.py tests/unit/test_api_ci_bootstrap.py
+pytest -q tests/integration/test_cifix*.py tests/integration/test_ci_fix_api.py \
+  tests/integration/test_cli.py
+```
+
 ### Invariants enforced after every E2E/soak run
 
 `tests/e2e/invariants.py` checks all seven plan-11 invariants:

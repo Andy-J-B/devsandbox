@@ -12,7 +12,7 @@ TASK_REPO = SRC / "db" / "repositories" / "task_repo.py"
 _DIRECT_WRITE_PATTERNS = [
     re.compile(r"\btask\.status\s*="),
     re.compile(r"\bupdate\(\s*TaskModel\s*\)"),
-    re.compile(r"\.values\([^)]*\bstatus\s*="),
+    re.compile(r"\bupdate\(\s*TaskModel\s*\)[\s\S]{0,400}?\.values\([^)]*\bstatus\s*="),
 ]
 
 

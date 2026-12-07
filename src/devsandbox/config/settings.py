@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import string
 from typing import Literal
 from urllib.parse import urlsplit
@@ -12,6 +13,39 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from ..common.types import normalize_allowed_host
 
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+_GITHUB_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+
+
+def _validate_branch_name(value: str) -> str:
+    """Validate a conservative, git-safe branch name.
+
+    Git accepts a surprisingly large grammar; repair intake only ever sees
+    branches from GitHub, so a narrow allowlist is safer than trying to
+    reimplement ``git check-ref-format``.
+    """
+    value = value.strip()
+    if (
+        not value
+        or len(value) > 255
+        or not _BRANCH_RE.match(value)
+        or value.startswith(("-", "/"))
+        or value.endswith(("/", ".", ".lock"))
+        or ".." in value
+        or "//" in value
+        or "@{" in value
+        or any(character.isspace() for character in value)
+    ):
+        raise ValueError(f"invalid branch name: {value!r}")
+    return value
+
+
+def _validate_workflow_name(value: str) -> str:
+    value = value.strip()
+    if not value or len(value) > 255 or any(character in "\r\n\x00" for character in value):
+        raise ValueError(f"invalid workflow name: {value!r}")
+    return value
 
 
 class LimitsConfig(BaseModel):
@@ -300,6 +334,217 @@ class PullRequestSettings(BaseModel):
     def _enabled_requires_token(self) -> PullRequestSettings:
         if self.enabled and not self.token_ref:
             raise ValueError("pull_requests.token_ref is required when pull_requests is enabled")
+        return self
+
+
+class CIFixSettings(BaseModel):
+    """Autonomous CI-failure repair policy (plan 13).
+
+    Every value is operator policy; a webhook payload, repository, workflow, or
+    project spec can never enable or widen it.  The first release is
+    deliberately narrow: GitHub Actions failures on the default branch only,
+    draft pull requests, and one bounded continuation repair.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    provider: Literal["github"] = "github"
+    # Secret refs resolve through the normal ``[secrets.<name>]`` provider.
+    webhook_secret_ref: str | None = None
+    token_ref: str | None = None
+    api_base: str = "https://api.github.com"
+    allowed_repositories: list[str] = Field(default_factory=list)
+    allowed_workflows: list[str] = Field(default_factory=list)
+    # Reserved for the deferred PR-branch repair mode.  The MVP only accepts
+    # default-branch failures and refuses to start with these widened.
+    default_branch_only: bool = True
+    repair_pull_requests: bool = False
+    allowed_branches: list[str] = Field(default_factory=list)
+    mode: Literal["autonomous", "supervised"] = "autonomous"
+    draft_pr: bool = True
+    dry_run: bool = False
+    max_repairs_per_hour: int = 5
+    max_repairs_per_commit: int = 1
+    max_attempts: int = 2
+    max_log_bytes: int = 262_144
+    max_log_lines: int = 5_000
+    max_diagnostic_chars: int = 6_000
+    max_webhook_bytes: int = 1_048_576
+    requeue_stale_after_seconds: int = 900
+    worker_interval_seconds: int = 15
+    verification_timeout_seconds: int = 3_600
+    verification_poll_seconds: int = 60
+    # Circuit breaker: pause repairs after this many consecutive remote-CI
+    # failures.  ``0`` disables the breaker.
+    max_consecutive_failures: int = 3
+    circuit_breaker_cooldown_seconds: int = 3_600
+    api_timeout_seconds: float = 30.0
+    # GitHub job logs redirect to signed storage URLs outside github.com.  The
+    # client follows at most one redirect, only to one of these hosts, and
+    # always drops the Authorization header.
+    log_redirect_hosts: list[str] = Field(
+        default_factory=lambda: [
+            "api.github.com",
+            "github.com",
+            "*.githubusercontent.com",
+            "*.blob.core.windows.net",
+            "pipelines.actions.githubusercontent.com",
+        ]
+    )
+    ignore_workflows: list[str] = Field(default_factory=lambda: ["opencode-smoke"])
+    ignore_branch_prefixes: list[str] = Field(default_factory=lambda: ["devsandbox/"])
+
+    @field_validator("webhook_secret_ref", "token_ref")
+    @classmethod
+    def _secret_ref_not_empty(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("secret refs must not be empty")
+        return value
+
+    @field_validator("api_base")
+    @classmethod
+    def _api_base_is_safe(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value:
+            raise ValueError("ci_fix.api_base must not be empty")
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"}:
+            raise ValueError("ci_fix.api_base must be an http(s) URL")
+        if not parts.hostname:
+            raise ValueError("ci_fix.api_base must include a host")
+        if parts.username or parts.password:
+            raise ValueError("ci_fix.api_base must not embed credentials")
+        if parts.query or parts.fragment:
+            raise ValueError("ci_fix.api_base must not include a query or fragment")
+        if parts.scheme == "http" and parts.hostname not in _LOOPBACK_HOSTS:
+            raise ValueError("ci_fix.api_base must use https (http is allowed only for loopback)")
+        return value
+
+    @field_validator("allowed_repositories")
+    @classmethod
+    def _validate_repositories(cls, value: list[str]) -> list[str]:
+        repositories: list[str] = []
+        for entry in value:
+            entry = entry.strip()
+            if not _GITHUB_REPOSITORY_RE.match(entry):
+                raise ValueError(f"ci_fix.allowed_repositories entry must be owner/name: {entry!r}")
+            if entry not in repositories:
+                repositories.append(entry)
+        return repositories
+
+    @field_validator("allowed_workflows", "ignore_workflows")
+    @classmethod
+    def _validate_workflows(cls, value: list[str]) -> list[str]:
+        workflows: list[str] = []
+        for entry in value:
+            entry = _validate_workflow_name(entry)
+            if entry not in workflows:
+                workflows.append(entry)
+        return workflows
+
+    @field_validator("allowed_branches")
+    @classmethod
+    def _validate_allowed_branches(cls, value: list[str]) -> list[str]:
+        return [_validate_branch_name(entry) for entry in value]
+
+    @field_validator("ignore_branch_prefixes")
+    @classmethod
+    def _validate_prefixes(cls, value: list[str]) -> list[str]:
+        prefixes: list[str] = []
+        for entry in value:
+            entry = entry.strip()
+            if (
+                not entry
+                or len(entry) > 255
+                or ".." in entry
+                or entry.startswith("/")
+                or any(character.isspace() for character in entry)
+            ):
+                raise ValueError(f"invalid branch prefix: {entry!r}")
+            if entry not in prefixes:
+                prefixes.append(entry)
+        return prefixes
+
+    @field_validator("log_redirect_hosts")
+    @classmethod
+    def _normalize_log_redirect_hosts(cls, value: list[str]) -> list[str]:
+        return [normalize_allowed_host(entry) for entry in value]
+
+    @field_validator(
+        "max_log_bytes",
+        "max_log_lines",
+        "max_diagnostic_chars",
+        "max_webhook_bytes",
+        "requeue_stale_after_seconds",
+        "worker_interval_seconds",
+        "verification_timeout_seconds",
+        "verification_poll_seconds",
+    )
+    @classmethod
+    def _positive_limits(cls, value: int) -> int:
+        if value <= 0:
+            raise ValueError("ci_fix limits must be > 0")
+        return value
+
+    @field_validator("api_timeout_seconds")
+    @classmethod
+    def _positive_timeout(cls, value: float) -> float:
+        if value <= 0.0:
+            raise ValueError("ci_fix.api_timeout_seconds must be > 0")
+        return value
+
+    @field_validator("max_repairs_per_hour", "max_consecutive_failures")
+    @classmethod
+    def _non_negative_limits(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("ci_fix limits must be >= 0")
+        return value
+
+    @field_validator("circuit_breaker_cooldown_seconds")
+    @classmethod
+    def _non_negative_cooldown(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("ci_fix.circuit_breaker_cooldown_seconds must be >= 0")
+        return value
+
+    @field_validator("max_attempts", "max_repairs_per_commit")
+    @classmethod
+    def _positive_counts(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("ci_fix counts must be >= 1")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_mvp_policy(self) -> CIFixSettings:
+        # These are deliberately fixed for the first release.  Failing closed
+        # is better than silently ignoring an operator setting that looks live.
+        if self.repair_pull_requests:
+            raise ValueError(
+                "ci_fix.repair_pull_requests is reserved for a later release and must be false"
+            )
+        if not self.default_branch_only:
+            raise ValueError(
+                "ci_fix.default_branch_only must be true; PR-branch repair is not implemented"
+            )
+        if self.allowed_branches:
+            raise ValueError(
+                "ci_fix.allowed_branches is reserved for the deferred PR-branch repair mode"
+            )
+        if self.enabled:
+            if not self.allowed_repositories:
+                raise ValueError("ci_fix.allowed_repositories is required when ci_fix is enabled")
+            if not self.token_ref:
+                raise ValueError("ci_fix.token_ref is required when ci_fix is enabled")
+            if not self.webhook_secret_ref:
+                raise ValueError("ci_fix.webhook_secret_ref is required when ci_fix is enabled")
+            if not self.draft_pr:
+                raise ValueError(
+                    "ci_fix.draft_pr must be true; repairs are drafts until remote CI passes"
+                )
         return self
 
 
@@ -661,6 +906,7 @@ class DevSandboxSettings(BaseSettings):
     git: GitSettings = GitSettings()
     security: SecurityConfig = SecurityConfig()
     pull_requests: PullRequestSettings = PullRequestSettings()
+    ci_fix: CIFixSettings = CIFixSettings()
     agent: AgentConfig = AgentConfig()
     planner: PlannerConfig = PlannerConfig()
     validation: ValidationSettings = ValidationSettings()
