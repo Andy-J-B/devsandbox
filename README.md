@@ -73,7 +73,9 @@ See [docs/pullrequests.md](docs/pullrequests.md).
 The optional CI repair intake turns an allowlisted GitHub Actions failure into
 the same validated-project flow, pinned to the exact failing commit. It opens a
 draft PR and marks it ready only after the repository's CI passes on the
-staging SHA; it never merges. See [docs/ci-fix.md](docs/ci-fix.md).
+staging SHA; it never merges. See [docs/ci-fix.md](docs/ci-fix.md). For a
+local Docker Desktop + PostgreSQL + GitHub `ci scan` walkthrough, see
+[docs/instructions/automate-ci.md](docs/instructions/automate-ci.md).
 
 See [docs/quickstart.md](docs/quickstart.md) for the full walkthrough,
 including local Ollama configuration.

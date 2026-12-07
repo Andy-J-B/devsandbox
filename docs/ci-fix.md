@@ -134,6 +134,10 @@ The server fetches recent failed default-branch runs and feeds them through the
 same policy, dedupe, and rate-limit gates. `ci ingest --run-id` is for a single
 known run; `ci retry` requeues a failed/ignored row without resetting budgets.
 
+For a complete local walkthrough — Docker Desktop, PostgreSQL, Ollama, a
+fine-grained token, and `ci scan` with no public ingress — see
+[Automate CI repair locally with Docker Desktop](instructions/automate-ci.md).
+
 ## Lifecycle and statuses
 
 `ci_failures.status`:
