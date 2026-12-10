@@ -37,12 +37,17 @@ stored in the browser (session storage by default, local storage when you tick
 | Task drawer | attempts, validation evidence, failure detail, per-attempt logs (live or snapshot), and pause/resume/cancel/retry |
 | Plans | plan versions with status, warnings, and the current version |
 | Plan detail | rationale, assumptions, risks, task graph, issues, diff, raw markdown, approve or reject |
-
-More views (events, reports, system status) build on the same API client and
-are documented as they land.
+| Events | append-only audit trail with a live tail, free-text filter, and payload details |
+| Report | deterministic summary: counts, costs, test evidence, integrations, outstanding work, and Markdown/HTML/PDF/JSON downloads |
+| System | engine and pressure state, host resources, data-root storage by category, and preview/apply garbage collection |
 
 Rejecting a plan leaves the project in `AWAITING_APPROVAL`; the Plans tab then
 offers **Generate new version**, which is the supported replan path.
+
+The System page polls `/v1/system/status` and `/v1/system/storage` every five
+seconds while it is visible. **Run GC** asks for confirmation first; **Preview
+cleanup** calls the same endpoint with `dry_run=true` and reports what it would
+delete.
 
 ## Security properties
 
@@ -65,7 +70,7 @@ offers **Generate new version**, which is the supported replan path.
 | `web/static/styles.css` | design system and layout |
 | `web/static/js/app.mjs` | session, app shell, hash router |
 | `web/static/js/lib.mjs` | DOM helpers, API client, SSE reader, dialogs, formatting |
-| `web/static/js/views/` | page modules (projects list, project detail, plans) |
+| `web/static/js/views/` | page modules (projects, project tabs, plans, events, report, system) |
 | `web/static/js/components/` | reusable widgets (task drawer) |
 
 Task updates arrive over `GET /v1/projects/<id>/tasks/stream` and are applied
@@ -74,9 +79,9 @@ in place; attempt logs use the resumable `offset` contract of
 exponential backoff and falls back to a bounded snapshot when "Follow live" is
 off.
 
-The router uses plain hash routes (`#/`, `#/projects/<id>/<tab>`), so deep links
-keep working when the app is served from a subpath and no server-side fallback
-route is needed.
+The router uses plain hash routes (`#/`, `#/projects/<id>/<tab>`,
+`#/plans/<id>`, `#/system`), so deep links keep working when the app is served
+from a subpath and no server-side fallback route is needed.
 
 ## Development
 

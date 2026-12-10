@@ -21,6 +21,9 @@ _ASSETS = (
     "js/views/projects.mjs",
     "js/views/project.mjs",
     "js/views/plans.mjs",
+    "js/views/events.mjs",
+    "js/views/report.mjs",
+    "js/views/system.mjs",
     "js/components/task-drawer.mjs",
 )
 

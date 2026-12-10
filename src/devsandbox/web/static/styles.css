@@ -1142,6 +1142,38 @@ progress.progress::-moz-progress-bar {
   gap: 8px;
 }
 
+/* --------------------------------- system --------------------------------- */
+
+.storage-bar {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  border: 1px solid var(--line-soft);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.storage-bar::-webkit-progress-bar {
+  background: var(--panel-3);
+}
+
+.storage-bar::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  border-radius: 999px;
+}
+
+.storage-bar::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  border-radius: 999px;
+}
+
+.table tr.row-warn td {
+  color: var(--warn);
+}
+
 /* --------------------------------- toasts --------------------------------- */
 
 .toasts {
@@ -1312,6 +1344,11 @@ details > summary:hover {
 }
 
 /* -------------------------------- timeline -------------------------------- */
+
+.events-filter {
+  min-width: 280px;
+  flex: 1;
+}
 
 .timeline {
   display: flex;

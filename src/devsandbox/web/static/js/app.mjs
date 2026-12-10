@@ -13,6 +13,7 @@ import {
 import { renderProjectPage } from "./views/project.mjs";
 import { renderProjectsPage } from "./views/projects.mjs";
 import { renderPlanPage } from "./views/plans.mjs";
+import { renderSystemPage } from "./views/system.mjs";
 
 const root = document.getElementById("app");
 
@@ -239,31 +240,6 @@ function setActiveNav(key) {
   }
 }
 
-function renderSystemPage() {
-  replace(
-    state.pageHost,
-    h(
-      "div",
-      { class: "page" },
-      h(
-        "div",
-        { class: "page-head" },
-        h(
-          "div",
-          {},
-          h("h1", { class: "page-title", text: "System" }),
-          h("p", { class: "page-sub", text: "Engine, host resources, and storage." }),
-        ),
-      ),
-      h(
-        "div",
-        { class: "card" },
-        h("div", { class: "empty" }, h("div", { class: "empty-title", text: "Coming up" })),
-      ),
-    ),
-  );
-}
-
 function route() {
   if (!getToken()) {
     renderLogin();
@@ -278,7 +254,7 @@ function route() {
   state.route = next;
   if (next.name === "system") {
     setActiveNav("system");
-    renderSystemPage();
+    replace(state.pageHost, renderSystemPage());
   } else if (next.name === "plan") {
     setActiveNav("projects");
     renderPlanPage(state.pageHost, next.id);
