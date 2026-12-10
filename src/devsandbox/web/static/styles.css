@@ -649,6 +649,8 @@ pre {
   color: var(--muted);
   font-size: 11.5px;
   font-family: var(--mono);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* ---------------------------------- tabs ---------------------------------- */
@@ -745,6 +747,32 @@ pre {
   color: var(--faint);
   font-size: 11.5px;
   font-family: var(--mono);
+}
+
+progress.progress {
+  width: 100%;
+  min-width: 110px;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line-soft);
+  overflow: hidden;
+  appearance: none;
+}
+
+progress.progress::-webkit-progress-bar {
+  background: var(--line-soft);
+  border-radius: 999px;
+}
+
+progress.progress::-webkit-progress-value {
+  background: var(--ok);
+  border-radius: 999px;
+}
+
+progress.progress::-moz-progress-bar {
+  background: var(--ok);
+  border-radius: 999px;
 }
 
 /* --------------------------------- forms ---------------------------------- */

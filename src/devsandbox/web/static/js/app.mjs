@@ -10,6 +10,8 @@ import {
   setToken,
   stopBackground,
 } from "./lib.mjs";
+import { renderProjectPage } from "./views/project.mjs";
+import { renderProjectsPage } from "./views/projects.mjs";
 
 const root = document.getElementById("app");
 
@@ -236,42 +238,6 @@ function setActiveNav(key) {
   }
 }
 
-async function renderProjectsPage() {
-  replace(
-    state.pageHost,
-    h(
-      "div",
-      { class: "page" },
-      h(
-        "div",
-        { class: "page-head" },
-        h(
-          "div",
-          {},
-          h("h1", { class: "page-title", text: "Projects" }),
-          h("p", {
-            class: "page-sub",
-            text: "Read-only overview of the projects this DevSandbox instance is tracking.",
-          }),
-        ),
-      ),
-      h(
-        "div",
-        { class: "card" },
-        h(
-          "div",
-          { class: "empty" },
-          h("div", { class: "empty-title", text: "Dashboard coming up" }),
-          h("div", {
-            class: "empty-hint",
-            text: "Sign-in works. The project dashboard is the next piece of this change.",
-          }),
-        ),
-      ),
-    ),
-  );
-}
-
 function renderSystemPage() {
   replace(
     state.pageHost,
@@ -312,9 +278,12 @@ function route() {
   if (next.name === "system") {
     setActiveNav("system");
     renderSystemPage();
+  } else if (next.name === "project") {
+    setActiveNav("projects");
+    renderProjectPage(state.pageHost, next.id, next.tab);
   } else {
     setActiveNav("projects");
-    renderProjectsPage();
+    renderProjectsPage(state.pageHost);
   }
   window.scrollTo({ top: 0 });
 }

@@ -100,9 +100,23 @@ export function titleCase(value) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export function upper(value) {
+  return String(value ?? "").toUpperCase();
+}
+
 export function shortId(id, length = 8) {
   const value = String(id ?? "");
   return value.length > length ? value.slice(0, length) : value;
+}
+
+export function navigate(path) {
+  const target = path.startsWith("#") ? path : `#${path}`;
+  if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = target;
+}
+
+export function projectName(project) {
+  return project && project.name ? project.name : "Project";
 }
 
 export function fmtDate(value) {

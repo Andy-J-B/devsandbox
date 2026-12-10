@@ -18,6 +18,8 @@ _ASSETS = (
     "favicon.svg",
     "js/app.mjs",
     "js/lib.mjs",
+    "js/views/projects.mjs",
+    "js/views/project.mjs",
 )
 
 

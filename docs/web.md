@@ -25,6 +25,19 @@ stored in the browser (session storage by default, local storage when you tick
   routes; the UI cannot bypass authentication, state-machine rules, rate limits,
   or redaction. It is a client, exactly like the CLI.
 
+## Views
+
+| View | What it does |
+| --- | --- |
+| Sign-in | validates the token against `GET /v1/projects` before storing it |
+| Projects | filterable project list with status, mode, task progress, and repository |
+| New project | submit a spec (YAML) with an optional repository override |
+| Project overview | task counts, metadata, branches, delivery/PR action, mode switch, recent tasks and events |
+| Tasks | the active plan's task rows with status, attempts, and dependencies |
+
+More views (live task streaming, attempt logs, plan review, events, reports,
+system status) build on the same API client and are documented as they land.
+
 ## Security properties
 
 | Concern | Behaviour |
