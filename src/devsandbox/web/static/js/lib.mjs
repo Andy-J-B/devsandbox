@@ -442,7 +442,7 @@ function parseFrame(block) {
   return { event: frame.event, id: frame.id, data: parsed };
 }
 
-async function followOnce(path, { onFrame, signal }) {
+async function followOnce(path, { onFrame, onOpen, signal }) {
   const response = await fetch(`${API_PREFIX}${path}`, {
     signal,
     headers: authHeaders({ Accept: "text/event-stream" }),
@@ -453,6 +453,7 @@ async function followOnce(path, { onFrame, signal }) {
     throw error;
   }
   if (!response.body) throw new ApiError(0, "stream_failed", "The API did not return a stream");
+  onOpen?.();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -472,25 +473,27 @@ async function followOnce(path, { onFrame, signal }) {
 
 const streams = new Map();
 
-export function startStream(key, path, handlers = {}) {
+/**
+ * Follow a server-sent event stream and reconnect with backoff.
+ *
+ * `pathOrFactory` is either a path (including its query string) or a function
+ * that returns one per connection, which lets resumable streams (attempt logs)
+ * pass the last byte offset after a drop.
+ */
+export function startStream(key, pathOrFactory, handlers = {}) {
   stopStream(key);
   const controller = new AbortController();
   streams.set(key, controller);
   const { onFrame, onOpen, onError } = handlers;
   (async () => {
     let delay = 1000;
-    let opened = false;
     while (!controller.signal.aborted) {
+      const path = typeof pathOrFactory === "function" ? pathOrFactory() : pathOrFactory;
       try {
         await followOnce(path, {
           signal: controller.signal,
-          onFrame: (frame) => {
-            if (!opened) {
-              opened = true;
-              onOpen?.();
-            }
-            onFrame?.(frame);
-          },
+          onOpen,
+          onFrame: (frame) => onFrame?.(frame),
         });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -547,6 +550,7 @@ export function stopPolling(key) {
 export function stopBackground() {
   for (const key of [...streams.keys()]) stopStream(key);
   for (const key of [...timers.keys()]) stopPolling(key);
+  window.dispatchEvent(new CustomEvent("ds:teardown"));
   for (const node of document.querySelectorAll(".modal-overlay, .drawer-overlay")) node.remove();
 }
 

@@ -33,10 +33,11 @@ stored in the browser (session storage by default, local storage when you tick
 | Projects | filterable project list with status, mode, task progress, and repository |
 | New project | submit a spec (YAML) with an optional repository override |
 | Project overview | task counts, metadata, branches, delivery/PR action, mode switch, recent tasks and events |
-| Tasks | the active plan's task rows with status, attempts, and dependencies |
+| Tasks | live task board (SSE) with status filters; open a task drawer |
+| Task drawer | attempts, validation evidence, failure detail, per-attempt logs (live or snapshot), and pause/resume/cancel/retry |
 
-More views (live task streaming, attempt logs, plan review, events, reports,
-system status) build on the same API client and are documented as they land.
+More views (plan review, events, reports, system status) build on the same API
+client and are documented as they land.
 
 ## Security properties
 
@@ -59,6 +60,14 @@ system status) build on the same API client and are documented as they land.
 | `web/static/styles.css` | design system and layout |
 | `web/static/js/app.mjs` | session, app shell, hash router |
 | `web/static/js/lib.mjs` | DOM helpers, API client, SSE reader, dialogs, formatting |
+| `web/static/js/views/` | page modules (projects list, project detail) |
+| `web/static/js/components/` | reusable widgets (task drawer) |
+
+Task updates arrive over `GET /v1/projects/<id>/tasks/stream` and are applied
+in place; attempt logs use the resumable `offset` contract of
+`GET /v1/tasks/<id>/attempts/<n>/logs/stream`. The drawer reconnects with
+exponential backoff and falls back to a bounded snapshot when "Follow live" is
+off.
 
 The router uses plain hash routes (`#/`, `#/projects/<id>/<tab>`), so deep links
 keep working when the app is served from a subpath and no server-side fallback

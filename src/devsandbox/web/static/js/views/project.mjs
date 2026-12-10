@@ -11,21 +11,40 @@ import {
   h,
   icon,
   loadingBlock,
-  navigate,
   replace,
   shortId,
+  startStream,
   statCard,
   statusBadge,
   statusTone,
+  stopStream,
   titleCase,
   toast,
   toastError,
   upper,
 } from "../lib.mjs";
+import { openTaskDrawer } from "../components/task-drawer.mjs";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "tasks", label: "Tasks" },
+];
+
+const STREAM_KEY = "project-tasks";
+
+const TASK_STATUSES = [
+  "pending",
+  "ready",
+  "scheduled",
+  "running",
+  "validating",
+  "validated",
+  "integrating",
+  "completed",
+  "retry_wait",
+  "blocked",
+  "failed",
+  "cancelled",
 ];
 
 function tabLink(project, tab, active) {
@@ -491,14 +510,191 @@ function headerActions(project, host, tab) {
   return actions;
 }
 
+function tasksTabView(project, initialTasks, host) {
+  const byId = new Map(initialTasks.map((task) => [task.id, task]));
+  const search = h("input", {
+    class: "input",
+    type: "search",
+    placeholder: "Filter tasks by title or key…",
+    "aria-label": "Filter tasks",
+  });
+  const statusFilter = h(
+    "select",
+    { class: "select", "aria-label": "Filter by task status" },
+    h("option", { value: "all", text: "All statuses" }),
+    TASK_STATUSES.map((status) => h("option", { value: status, text: titleCase(status) })),
+  );
+  const tbody = h("tbody", {});
+  const countLabel = h("span", { class: "hint", text: `${initialTasks.length} tasks` });
+  const live = h("span", { class: "badge tone-run" }, h("span", { class: "pulse" }), "Connecting");
+  let drawer = null;
+
+  function setLive(kind, text) {
+    live.className = `badge tone-${kind}`;
+    replace(
+      live,
+      kind === "run" ? h("span", { class: "pulse" }) : null,
+      text || (kind === "run" ? "Live" : "Reconnecting"),
+    );
+  }
+
+  function open(task) {
+    drawer?.close();
+    drawer = openTaskDrawer({ task });
+  }
+
+  function interactiveRow(task) {
+    return h(
+      "tr",
+      {
+        class: "row-click",
+        tabindex: "0",
+        role: "button",
+        "aria-label": `Open task ${task.title}`,
+        onClick: () => open(task),
+        onKeydown: (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open(task);
+          }
+        },
+      },
+      h(
+        "td",
+        {},
+        h(
+          "div",
+          { class: "cell-title" },
+          h("span", { class: "t", text: task.title }),
+          h("span", { class: "k", text: task.key }),
+        ),
+      ),
+      h("td", {}, statusBadge(task.status), task.paused ? h("span", { class: "badge tone-warn", text: "Held" }) : null),
+      h("td", {
+        class: "muted small",
+        text: `${task.attempt_count}/${task.max_retries + 1} attempts`,
+      }),
+      h("td", {
+        class: "muted small",
+        text: task.dependencies?.length ? task.dependencies.map((id) => id.slice(0, 8)).join(", ") : "—",
+      }),
+      h("td", { class: "muted small nowrap", text: fmtRelative(task.updated_at) }),
+    );
+  }
+
+  function renderRows() {
+    const query = search.value.trim().toLowerCase();
+    const status = statusFilter.value;
+    const rows = [...byId.values()].filter((task) => {
+      if (status !== "all" && String(task.status).toLowerCase() !== status) return false;
+      if (!query) return true;
+      return `${task.title} ${task.key}`.toLowerCase().includes(query);
+    });
+    replace(tbody, rows.map(interactiveRow));
+    if (!rows.length) {
+      tbody.append(
+        h(
+          "tr",
+          {},
+          h(
+            "td",
+            { colspan: "5" },
+            emptyState(
+              byId.size ? "No tasks match this filter" : "No tasks yet",
+              byId.size
+                ? "Clear the search or status filter."
+                : "Tasks appear after a plan is generated.",
+            ),
+          ),
+        ),
+      );
+    }
+    countLabel.textContent = `${rows.length} of ${byId.size} tasks`;
+  }
+
+  search.addEventListener("input", renderRows);
+  statusFilter.addEventListener("change", renderRows);
+
+  const node = h(
+    "div",
+    { class: "card" },
+    h(
+      "div",
+      { class: "card-head" },
+      h(
+        "div",
+        { class: "inline-form" },
+        h("div", { class: "field" }, search),
+        h("div", { class: "field" }, statusFilter),
+      ),
+      h("div", { class: "page-actions" }, countLabel, live),
+    ),
+    h(
+      "div",
+      { class: "table-wrap" },
+      h(
+        "table",
+        { class: "table" },
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            h("th", { text: "Task" }),
+            h("th", { text: "Status" }),
+            h("th", { text: "Attempts" }),
+            h("th", { text: "Depends on" }),
+            h("th", { text: "Updated" }),
+          ),
+        ),
+        tbody,
+      ),
+    ),
+    h("div", {
+      class: "hint",
+      text: "Live updates arrive over server-sent events; click a row for attempts, validation evidence, and logs.",
+    }),
+  );
+  renderRows();
+
+  const controller = {
+    snapshot(data) {
+      byId.clear();
+      for (const task of data.tasks || []) byId.set(task.id, task);
+      renderRows();
+    },
+    task(task) {
+      byId.set(task.id, task);
+      renderRows();
+    },
+    removed(data) {
+      byId.delete(data.id);
+      renderRows();
+    },
+    projectFrame(nextProject) {
+      if (upper(nextProject.status) !== upper(project.status)) {
+        renderProjectPage(host, project.id, "tasks");
+      }
+    },
+    setLive,
+  };
+  return { node, controller };
+}
+
 function projectPage(project, tasks, events, host, tab) {
   const current = TABS.some((item) => item.key === tab.current) ? tab.current : "overview";
-  const body =
-    current === "tasks"
-      ? h("div", { class: "card" }, h("div", { class: "card-body flush" }, taskTable(tasks)))
-      : overviewBody(project, tasks, events, host, tab);
+  let body;
+  let controller = null;
+  if (current === "tasks") {
+    const view = tasksTabView(project, tasks, host);
+    body = view.node;
+    controller = view.controller;
+  } else {
+    body = overviewBody(project, tasks, events, host, tab);
+  }
 
-  return h(
+  const node = h(
     "div",
     { class: "page" },
     h(
@@ -537,6 +733,7 @@ function projectPage(project, tasks, events, host, tab) {
     h("nav", { class: "tabs" }, TABS.map((item) => tabLink(project, item, item.key === current))),
     body,
   );
+  return { node, controller };
 }
 
 export async function renderProjectPage(host, projectId, tab) {
@@ -573,5 +770,27 @@ export async function renderProjectPage(host, projectId, tab) {
     return;
   }
   document.title = `${project.name} · DevSandbox`;
-  replace(host, projectPage(project, tasks, events, host, tabState));
+  stopStream(STREAM_KEY);
+  const view = projectPage(project, tasks, events, host, tabState);
+  replace(host, view.node);
+  if (view.controller) {
+    const controller = view.controller;
+    startStream(STREAM_KEY, () => `/projects/${projectId}/tasks/stream?poll_seconds=1`, {
+      onOpen: () => controller.setLive("run", "Live"),
+      onError: () => controller.setLive("warn", "Reconnecting"),
+      onFrame: (frame) => {
+        if (frame.event === "snapshot") {
+          controller.snapshot(frame.data || {});
+          if (frame.data?.project) controller.projectFrame(frame.data.project);
+          controller.setLive("run", "Live");
+        } else if (frame.event === "task") {
+          controller.task(frame.data);
+        } else if (frame.event === "task.removed") {
+          controller.removed(frame.data || {});
+        } else if (frame.event === "project") {
+          controller.projectFrame(frame.data || {});
+        }
+      },
+    });
+  }
 }

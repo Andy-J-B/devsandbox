@@ -20,6 +20,7 @@ _ASSETS = (
     "js/lib.mjs",
     "js/views/projects.mjs",
     "js/views/project.mjs",
+    "js/components/task-drawer.mjs",
 )
 
 
