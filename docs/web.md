@@ -35,9 +35,14 @@ stored in the browser (session storage by default, local storage when you tick
 | Project overview | task counts, metadata, branches, delivery/PR action, mode switch, recent tasks and events |
 | Tasks | live task board (SSE) with status filters; open a task drawer |
 | Task drawer | attempts, validation evidence, failure detail, per-attempt logs (live or snapshot), and pause/resume/cancel/retry |
+| Plans | plan versions with status, warnings, and the current version |
+| Plan detail | rationale, assumptions, risks, task graph, issues, diff, raw markdown, approve or reject |
 
-More views (plan review, events, reports, system status) build on the same API
-client and are documented as they land.
+More views (events, reports, system status) build on the same API client and
+are documented as they land.
+
+Rejecting a plan leaves the project in `AWAITING_APPROVAL`; the Plans tab then
+offers **Generate new version**, which is the supported replan path.
 
 ## Security properties
 
@@ -60,7 +65,7 @@ client and are documented as they land.
 | `web/static/styles.css` | design system and layout |
 | `web/static/js/app.mjs` | session, app shell, hash router |
 | `web/static/js/lib.mjs` | DOM helpers, API client, SSE reader, dialogs, formatting |
-| `web/static/js/views/` | page modules (projects list, project detail) |
+| `web/static/js/views/` | page modules (projects list, project detail, plans) |
 | `web/static/js/components/` | reusable widgets (task drawer) |
 
 Task updates arrive over `GET /v1/projects/<id>/tasks/stream` and are applied

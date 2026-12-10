@@ -24,10 +24,12 @@ import {
   upper,
 } from "../lib.mjs";
 import { openTaskDrawer } from "../components/task-drawer.mjs";
+import { renderPlansTab } from "./plans.mjs";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "tasks", label: "Tasks" },
+  { key: "plans", label: "Plans" },
 ];
 
 const STREAM_KEY = "project-tasks";
@@ -690,6 +692,8 @@ function projectPage(project, tasks, events, host, tab) {
     const view = tasksTabView(project, tasks, host);
     body = view.node;
     controller = view.controller;
+  } else if (current === "plans") {
+    body = renderPlansTab(project);
   } else {
     body = overviewBody(project, tasks, events, host, tab);
   }

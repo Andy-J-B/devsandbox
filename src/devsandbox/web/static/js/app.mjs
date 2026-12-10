@@ -12,6 +12,7 @@ import {
 } from "./lib.mjs";
 import { renderProjectPage } from "./views/project.mjs";
 import { renderProjectsPage } from "./views/projects.mjs";
+import { renderPlanPage } from "./views/plans.mjs";
 
 const root = document.getElementById("app");
 
@@ -278,6 +279,9 @@ function route() {
   if (next.name === "system") {
     setActiveNav("system");
     renderSystemPage();
+  } else if (next.name === "plan") {
+    setActiveNav("projects");
+    renderPlanPage(state.pageHost, next.id);
   } else if (next.name === "project") {
     setActiveNav("projects");
     renderProjectPage(state.pageHost, next.id, next.tab);

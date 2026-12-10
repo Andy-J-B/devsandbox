@@ -4582,7 +4582,7 @@
         ]
       },
       "post": {
-        "description": "Generate the next plan version.\n\nAnalysis is idempotent and is run automatically for a freshly submitted\nproject so that the documented ``submit -> plan`` flow works without a\nseparate call.",
+        "description": "Generate the next plan version.\n\nAnalysis is idempotent and is run automatically for a freshly submitted\nproject so that the documented ``submit -> plan`` flow works without a\nseparate call.  A project awaiting approval can generate a new version,\nwhich is how an operator replans after rejecting a proposal.",
         "operationId": "create_plan_v1_projects__project_id__plans_post",
         "parameters": [
           {

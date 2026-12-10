@@ -138,7 +138,8 @@ async def create_plan(request: Request, project_id: str) -> Plan:
 
     Analysis is idempotent and is run automatically for a freshly submitted
     project so that the documented ``submit -> plan`` flow works without a
-    separate call.
+    separate call.  A project awaiting approval can generate a new version,
+    which is how an operator replans after rejecting a proposal.
     """
     container = get_container(request)
     async with container.session_factory() as session:

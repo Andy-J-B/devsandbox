@@ -189,10 +189,15 @@ class ProjectService:
 
     # -------------------------------------------------------------------- plan
     async def plan(self, project_id: str) -> Plan:
-        """Run the planner, activate (or queue for approval) the resulting plan."""
+        """Run the planner, activate (or queue for approval) the resulting plan.
+
+        Replanning is allowed from ``AWAITING_APPROVAL``: a rejected or
+        superseded plan does not strand the project, and the new plan becomes
+        the active plan pending approval.
+        """
         project = await self._transition_project(
             project_id,
-            [ProjectStatus.ANALYZING],
+            [ProjectStatus.ANALYZING, ProjectStatus.AWAITING_APPROVAL],
             ProjectStatus.PLANNING,
             "planning started",
         )

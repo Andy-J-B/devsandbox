@@ -141,6 +141,7 @@ def test_project_transitions_and_terminals() -> None:
     assert is_legal_project(ProjectStatus.LOADED, ProjectStatus.ANALYZING)
     assert is_legal_project(ProjectStatus.PLANNING, ProjectStatus.EXECUTING)
     assert is_legal_project(ProjectStatus.AWAITING_APPROVAL, ProjectStatus.EXECUTING)
+    assert is_legal_project(ProjectStatus.AWAITING_APPROVAL, ProjectStatus.PLANNING)
     assert is_legal_project(ProjectStatus.EXECUTING, ProjectStatus.PAUSED)
     assert is_legal_project(ProjectStatus.PAUSED, ProjectStatus.EXECUTING)
     assert not is_legal_project(ProjectStatus.LOADED, ProjectStatus.EXECUTING)

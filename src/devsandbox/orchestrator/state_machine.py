@@ -214,6 +214,7 @@ PROJECT_TRANSITIONS: dict[ProjectStatus, set[ProjectStatus]] = {
         ProjectStatus.CANCELLED,
     },
     ProjectStatus.AWAITING_APPROVAL: {
+        ProjectStatus.PLANNING,  # replan after a rejection or a changed spec
         ProjectStatus.EXECUTING,
         ProjectStatus.FAILED,
         ProjectStatus.CANCELLED,

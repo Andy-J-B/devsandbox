@@ -1037,6 +1037,111 @@ progress.progress::-moz-progress-bar {
   }
 }
 
+/* --------------------------------- plans ---------------------------------- */
+
+.plan-card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.plan-card:hover {
+  border-color: var(--accent-line, var(--line));
+  transform: translateY(-1px);
+}
+
+.plan-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.plan-version {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.plan-toolbar {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.plan-task {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.plan-task > summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  list-style: none;
+}
+
+.plan-task > summary::-webkit-details-marker {
+  display: none;
+}
+
+.plan-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan-task-body {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-task pre.code-block {
+  margin: 0;
+  max-height: 220px;
+}
+
+.plan-markdown {
+  white-space: pre-wrap;
+  margin: 0;
+  max-height: 460px;
+}
+
+.issue {
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--muted);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.issue.tone-bad {
+  border-left-color: var(--bad);
+}
+
+.issue.tone-warn {
+  border-left-color: var(--warn);
+}
+
+.issue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* --------------------------------- toasts --------------------------------- */
 
 .toasts {

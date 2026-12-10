@@ -70,6 +70,29 @@ async def test_supervised_lifecycle_waits_for_approval(db_engine, settings) -> N
     assert stored is not None and stored.active_plan_id == plan.id
 
 
+async def test_rejected_plan_can_be_replanned(db_engine, settings) -> None:
+    maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
+    service = _service(maker, settings)
+    await service.submit_project(make_spec(), project_id="proj-1")
+    await service.analyze("proj-1")
+
+    first = await service.plan("proj-1")
+    assert await _project_status(maker) is ProjectStatus.AWAITING_APPROVAL
+
+    rejected = await service.reject_plan("proj-1", first.id, reason="needs more detail")
+    assert rejected.status.value == "rejected"
+
+    second = await service.plan("proj-1")
+    assert second.version == first.version + 1
+    assert await _project_status(maker) is ProjectStatus.AWAITING_APPROVAL
+
+    approved = await service.approve_plan(
+        "proj-1", second.id, approver="user", acknowledge_warnings=True
+    )
+    assert approved.status.value == "active"
+    assert await _project_status(maker) is ProjectStatus.EXECUTING
+
+
 async def test_analyze_baselines_the_project_validation_checks(db_engine, settings) -> None:
     maker = async_sessionmaker(bind=db_engine, expire_on_commit=False)
     captured: list[list[CheckSpec]] = []
