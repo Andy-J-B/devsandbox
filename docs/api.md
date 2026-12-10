@@ -5,6 +5,10 @@ by `devsandbox serve` (or `python -m devsandbox.api` / `devsandbox-api`). The
 committed schema is [`openapi.json`](openapi.json) and is kept current by
 `python3 scripts/export_openapi.py`; a test fails if it is stale.
 
+The same process serves the browser UI at `/ui/` (`/` redirects there); see
+[web.md](web.md). Its assets are static and require no token, while every `/v1`
+route below still enforces the bearer token.
+
 ## Security
 
 | Concern | Behaviour |

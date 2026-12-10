@@ -36,7 +36,8 @@ spec.yaml + Git repo
   → deterministic report (changes, tests, failures, outstanding work, costs)
 ```
 
-It is **not** a chat UI, an auto-merger, or a general CI system. It never merges
+It is **not** a chat UI (the bundled web UI is an operator console), an
+auto-merger, or a general CI system. It never merges
 to `main`. Push is off by default; when explicitly enabled, only
 `devsandbox/*` branches are pushed and `main` is always refused. Opt-in pull
 request creation can then open a GitHub/GitLab PR/MR for the staging branch,
@@ -149,6 +150,7 @@ automatic execution but can be re-opened by an explicit user action or replan.
 | `validation/` | Pre-checks, tampering heuristics, independent check runner | `validation/validator.py` |
 | `reporting/` | Deterministic JSON/Markdown/HTML reports | `reporting/builder.py` |
 | `api/` | FastAPI app and `/v1` routes | `api/app.py`, `api/routes/` |
+| `web/` | Dependency-free browser UI served at `/ui/` (static ES modules, no build) | `web/__init__.py`, `web/static/js/app.mjs` |
 | `cli/` | Typer CLI (thin HTTP client) | `cli/app.py`, `cli/client.py` |
 | `common/` | Ids, errors, logging, redaction, shared types | `common/types.py`, `common/errors.py` |
 | `storage/`, `audit/` | Retention/GC and audit shipping | `storage/janitor.py`, `audit/shipper.py` |
@@ -256,6 +258,7 @@ If you submitted a non-git directory, clone the mirror instead
 | The project spec schema | `spec/models.py`, `docs/spec.md` | `tests/unit/test_spec_loader.py` |
 | An HTTP route | `api/routes/`, `api/app.py`, `api/schemas.py`, `docs/api.md`; regenerate `docs/openapi.json` | `tests/integration/test_api.py`, `tests/unit/test_openapi_schema.py` |
 | A CLI command | `cli/app.py`, `cli/client.py`, `docs/cli.md` | `tests/integration/test_cli.py` |
+| The web UI | `web/`, `docs/web.md` | `tests/unit/test_web_ui.py`, `tests/integration/test_api.py` |
 | Task/project lifecycle or recovery | `orchestrator/state_machine.py`, `engine.py`, `project_service.py`, `recovery.py`, `docs/orchestrator.md`, `docs/recovery.md` | `tests/unit/test_orchestrator_state_machine.py`, `tests/integration/test_orchestrator_*`, E2E |
 | An agent adapter or prompt | `agents/interfaces.py`, `registry.py`, `opencode.py`, `prompt.py`, `docs/agents-opencode.md` | `tests/unit/test_agent_*`, opt-in OpenCode smoke |
 | Container isolation or resources | `sandbox/manager.py`, `sandbox/profiles/`, `docs/sandbox.md` | `tests/unit/test_sandbox.py`, `tests/security/test_container_isolation.py` |
@@ -355,6 +358,7 @@ Read this file, one module doc, and the matching plan. Do not read every plan;
 | Validation | [`validation.md`](validation.md), `plans/09-validation-integration.md` |
 | Push and PR creation | [`pullrequests.md`](pullrequests.md), [`gitmgr.md`](gitmgr.md) |
 | API, CLI, reports | [`api.md`](api.md), [`cli.md`](cli.md), [`reporting.md`](reporting.md), `plans/10-api-cli-reporting.md` |
+| Web UI | [`web.md`](web.md) |
 | Database, backup, restore | [`db.md`](db.md) |
 | Storage, audit, supply chain | [`storage.md`](storage.md), [`audit.md`](audit.md), [`supply-chain.md`](supply-chain.md) |
 | Deployment and operations | [`deployment.md`](deployment.md), [`drills.md`](drills.md) |

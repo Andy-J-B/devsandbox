@@ -52,6 +52,13 @@ devsandbox start PROJECT_ID
 devsandbox status PROJECT_ID --watch
 devsandbox report PROJECT_ID --out report.md
 
+The same server hosts a browser console at
+[`http://127.0.0.1:8000/ui/`](http://127.0.0.1:8000/ui/). Sign in with
+`DEVSANDBOX_API_TOKEN` to review projects, plans, live task status, attempts,
+logs, events, and reports. It is a thin client over the same `/v1` API (no
+Node build step, no CORS, no extra service); see
+[docs/web.md](docs/web.md).
+
 Validated work lands on `devsandbox/<PROJECT_ID>/staging` in the per-project
 bare mirror at `$DEVSANDBOX_DATA_ROOT/repos/<PROJECT_ID>/repo.git`, not in the
 source repository. To review and merge it manually:

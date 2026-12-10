@@ -45,6 +45,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "devsandbox.db.migrations" = ["env.py", "versions/*.py"]
 "devsandbox.sandbox" = ["profiles/*.json"]
+"devsandbox.web" = ["static/*", "static/js/*", "static/js/views/*", "static/js/components/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

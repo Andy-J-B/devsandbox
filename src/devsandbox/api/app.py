@@ -12,10 +12,11 @@ from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import SecretStr
 
 from ..common.logging import get_logger
+from ..web import UI_SECURITY_HEADERS, mount_web_ui
 from .container import AppContainer
 from .errors import error_response, register_error_handlers
 from .metrics import CONTENT_TYPE, HttpMetrics
@@ -173,6 +174,10 @@ def create_app(
     app.include_router(artifacts.router, prefix="/v1")
     app.include_router(system.router, prefix="/v1")
 
+    # The browser UI is same-origin static content; all data still flows
+    # through the authenticated /v1 API above.
+    mount_web_ui(app)
+
     def _openapi() -> dict[str, Any]:
         """Add the bearer scheme enforced by the middleware to the schema."""
         if app.openapi_schema is not None:
@@ -254,6 +259,10 @@ def create_app(
                     return record(limited)
 
         response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/ui/"):
+            for name, value in UI_SECURITY_HEADERS.items():
+                if name not in response.headers:
+                    response.headers[name] = value
         response.headers[header] = request_id
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
         _log.info(
@@ -265,6 +274,10 @@ def create_app(
             duration_ms=elapsed_ms,
         )
         return record(response)
+
+    @app.get("/", include_in_schema=False)
+    async def _ui_root() -> Response:
+        return RedirectResponse(url="/ui/", status_code=307)
 
     @app.get("/healthz", include_in_schema=False)
     async def _healthz() -> JSONResponse:

@@ -94,6 +94,20 @@ async def test_auth_required_and_error_envelope(api) -> None:
     assert allowed.headers["X-Request-ID"]
 
 
+async def test_web_ui_is_static_and_api_stays_authenticated(api) -> None:
+    client, _ = api
+    page = await client.get("/ui/")
+    assert page.status_code == 200
+    assert "DevSandbox" in page.text
+    assert page.headers["Content-Security-Policy"]
+    script = await client.get("/ui/js/app.mjs")
+    assert script.status_code == 200
+
+    # Serving the UI must not relax authentication for data.
+    anonymous = await client.get("/v1/projects")
+    assert anonymous.status_code == 401
+
+
 @pytest.mark.parametrize(
     "authorization",
     [
