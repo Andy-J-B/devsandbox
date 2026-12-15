@@ -21,6 +21,9 @@ integration:
 check:
 	./scripts/check.sh
 
+flaky:
+	./scripts/flaky.sh
+
 security:
 	DEVSANDBOX_E2E=1 python3 -m pytest -q -m security
 

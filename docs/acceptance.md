@@ -52,6 +52,26 @@ URL; CI uses this to share the job's Postgres service. Without that override,
 tests start an ephemeral PostgreSQL container via testcontainers when Docker is
 available.
 
+## Test hygiene: random order, reruns, durations
+
+Every pytest run is randomized by `pytest-randomly`; the seed is printed in the
+header and in failure output, so a failure can be reproduced with
+`--randomly-seed=<seed>`. This is deliberate: tests must not depend on
+collection or execution order.
+
+```bash
+make flaky                                # three randomized passes (unit + contract)
+REPEAT=5 make flaky                       # more passes
+RERUNS=2 scripts/flaky.sh                 # also repeat failed tests within a pass
+scripts/flaky.sh tests/unit/test_spec_loader.py
+```
+
+`scripts/flaky.sh` treats *any* failed pass as a failure even if a later pass
+succeeds. Reruns are off by default because a retry can mask the flake; when
+enabled, pytest prints each rerun. The weekly CI `flake-hunt` job runs three
+passes; the per-test duration table (`--durations=15`) is printed by every run
+and its top entries are a good smoke test for performance regressions.
+
 ## 13-criteria matrix
 
 | # | Criterion | Primary evidence | Result |

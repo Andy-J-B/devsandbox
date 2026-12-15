@@ -284,8 +284,17 @@ If you submitted a non-git directory, clone the mirror instead
 | E2E | `make e2e` | Real Docker + Git + PostgreSQL; excludes randomized soak |
 | Soak | `make soak` | Randomized crash/restart cycles (default 50) |
 | Full gate | `make check-all` | All stages with a pass/fail summary; non-zero on failure |
+| Flake hunt | `make flaky` | Repeats the unit suite under distinct random orders |
 | Drills | `make drills` | Opt-in Docker/PostgreSQL/disk/idle drills |
 | Audit / supply chain | `make audit` / `make supply-chain` | pip-audit, gitleaks, SBOM, Grype; optional tools |
+
+`pytest-randomly` is enabled for every run, so each pytest invocation prints a
+seed and order-dependent tests fail intermittently instead of hiding. Reproduce
+a failure with `--randomly-seed=<seed>`. `scripts/flaky.sh` (and the weekly CI
+`flake-hunt` job) runs the unit suite several times with different seeds;
+`RERUNS=n` additionally repeats failed tests with `pytest-rerunfailures`.
+`--durations=15` is on by default, and `scripts/flaky.sh` reports per-pass wall
+time.
 
 `scripts/check-all.sh` runs every stage even when an earlier one fails. Use
 `CHECK_ALL_FAIL_FAST=1` to stop at the first failure, `CHECK_ALL_DRY_RUN=1` to

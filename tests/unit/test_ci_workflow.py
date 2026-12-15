@@ -15,9 +15,24 @@ import yaml
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 
 
+def _workflow() -> dict[str, Any]:
+    return yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
+
+
 def _opencode_job() -> dict[str, Any]:
-    workflow = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
-    return workflow["jobs"]["opencode-smoke"]
+    return _workflow()["jobs"]["opencode-smoke"]
+
+
+def test_flake_hunt_runs_on_schedule_and_workflow_dispatch() -> None:
+    workflow = _workflow()
+    job = workflow["jobs"]["flake-hunt"]
+
+    assert any(entry.get("cron") for entry in workflow[True]["schedule"])
+    assert "github.event_name == 'schedule'" in job["if"]
+    assert "github.event_name == 'workflow_dispatch'" in job["if"]
+    assert job["env"]["REPEAT"] == "3"
+    run_steps = [step.get("run", "") for step in job["steps"]]
+    assert any("scripts/flaky.sh" in step for step in run_steps)
 
 
 def test_opencode_smoke_job_enables_live_model_run() -> None:

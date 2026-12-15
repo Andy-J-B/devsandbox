@@ -3,6 +3,9 @@ name: ci
 on:
   push:
   pull_request:
+  schedule:
+    # Weekly flake hunt: repeat the unit suite under different random orders.
+    - cron: "0 4 * * 1"
   workflow_dispatch:
     inputs:
       opencode_live:
@@ -45,6 +48,23 @@ jobs:
         run: mypy
       - name: pytest
         run: pytest -q -m "unit or contract"
+
+  flake-hunt:
+    name: flake hunt (random order)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      REPEAT: "3"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e '.[dev]'
+      - name: repeat unit + contract under random orders
+        run: scripts/flaky.sh
 
   integration:
     name: integration (postgres)
