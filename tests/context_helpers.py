@@ -43,7 +43,19 @@ def build_fixture_repo(tmp_path: Path, name: str) -> FixtureRepo:
     shutil.copytree(
         fixture,
         source,
-        ignore=shutil.ignore_patterns(".gitkeep", "__pycache__", "*.pyc", "*CANARY_EXECUTED"),
+        # Fixture repos are analyzed from source.  Skip local build caches so a
+        # developer running Gradle/Maven/pytest in a fixture cannot change what
+        # the tests see (or commit caches into the throwaway test repo).
+        ignore=shutil.ignore_patterns(
+            ".gitkeep",
+            "__pycache__",
+            "*.pyc",
+            "*CANARY_EXECUTED",
+            ".gradle",
+            ".ruff_cache",
+            "build",
+            "target",
+        ),
     )
     has_files = any(source.iterdir())
     _git(source, "init", "-b", "main")
