@@ -72,6 +72,23 @@ enabled, pytest prints each rerun. The weekly CI `flake-hunt` job runs three
 passes; the per-test duration table (`--durations=15`) is printed by every run
 and its top entries are a good smoke test for performance regressions.
 
+### Property-based tests
+
+Hypothesis exercises the parsers and pure graph code with generated inputs:
+
+| Area | Test file |
+|---|---|
+| Spec YAML, canonical hash, secret literals, limits | `tests/unit/test_spec_properties.py` |
+| Planner DAG ordering, readiness, cycles, normalisation | `tests/unit/test_planner_graph_properties.py` |
+| Hostile git config formatting | `tests/security/test_git_config_properties.py` |
+| Log/artifact workspace path containment | `tests/security/test_path_properties.py` |
+
+Profiles are registered in `tests/conftest.py`: local runs use 50 examples and
+CI (`CI=true`) uses 150. Override with `HYPOTHESIS_PROFILE=dev|ci`. A failure
+prints the minimal generated input and a `.hypothesis/patches/...patch`
+reproducer; keep the shrinking output in the fix commit. New property tests
+belong next to the module's existing tests and must leave the suite fast.
+
 ## 13-criteria matrix
 
 | # | Criterion | Primary evidence | Result |

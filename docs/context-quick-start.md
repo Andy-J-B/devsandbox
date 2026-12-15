@@ -278,7 +278,7 @@ If you submitted a non-git directory, clone the mirror instead
 | --- | --- | --- |
 | Fast gate | `make check` | ruff + format check + mypy strict + unit/contract |
 | All pytest | `make test` | Full suite; Docker tests skip when no daemon |
-| Unit | `pytest -q -m unit` | Fakes, no external services |
+| Unit | `pytest -q -m unit` | Fakes, no external services; includes Hypothesis properties |
 | Integration | `make integration` | PostgreSQL-backed; no Docker tests |
 | Security | `make security` | Docker isolation, secrets, policy, hostile git |
 | E2E | `make e2e` | Real Docker + Git + PostgreSQL; excludes randomized soak |

@@ -93,3 +93,10 @@ def test_load_spec_rejects_negative_limits() -> None:
 def test_load_spec_rejects_invalid_yaml() -> None:
     with pytest.raises(SpecError):
         load_spec("version: 1\nname: [unclosed")
+
+
+def test_long_yaml_text_is_parsed_as_text_not_a_path() -> None:
+    # Multi-line specs can exceed PATH_MAX; probing them with Path.exists()
+    # must not turn into OSError instead of a normal parse.
+    text = EXAMPLE_SPEC + "description: '" + ("x" * 5000) + "'\n"
+    assert load_spec(text).name == "todo-cli"

@@ -140,8 +140,16 @@ def load_spec(path_or_text: str | Path) -> ProjectSpec:
     if isinstance(path_or_text, Path):
         text = path_or_text.read_text(encoding="utf-8")
     elif isinstance(path_or_text, str):
+        # A multi-line YAML document is not a valid path on most filesystems
+        # (and can be longer than PATH_MAX), so ``exists()`` itself may raise
+        # OSError.  Only an existing, readable file wins; anything else is
+        # treated as YAML text.
         candidate = Path(path_or_text)
-        text = candidate.read_text(encoding="utf-8") if candidate.exists() else path_or_text
+        try:
+            is_file = candidate.is_file()
+        except OSError:
+            is_file = False
+        text = candidate.read_text(encoding="utf-8") if is_file else path_or_text
     else:
         raise SpecError("path_or_text must be a path or YAML text")
 
