@@ -120,6 +120,7 @@ finish() {
 
 run_stage check ./scripts/check.sh
 run_stage integration python3 -m pytest -q -m "integration and not docker"
+run_stage coverage python3 -m pytest -q -m "(unit or contract) or (integration and not docker)" --cov=devsandbox --cov-report=term-missing --cov-report=xml
 run_stage security python3 -m pytest -q -m security
 run_stage e2e ./scripts/e2e.sh --deselect="$SOAK_TARGET"
 run_stage soak ./scripts/e2e.sh "$SOAK_TARGET"

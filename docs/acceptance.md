@@ -89,6 +89,36 @@ prints the minimal generated input and a `.hypothesis/patches/...patch`
 reproducer; keep the shrinking output in the fix commit. New property tests
 belong next to the module's existing tests and must leave the suite fast.
 
+## Coverage and mutation testing
+
+`make coverage` runs the non-Docker suite (unit, contract, PostgreSQL
+integration) with coverage and enforces the floor in
+`[tool.coverage.report]` (`fail_under = 85`). The CI integration job runs the
+same command; `scripts/check-all.sh` has a `coverage` stage. Measure the gate
+on this suite, not on unit tests alone, because orchestration and reporting
+coverage lives in the integration layer. Raise the floor as modules gain
+tests; never lower it to make an unrelated change pass.
+
+```bash
+make coverage     # writes coverage.xml and prints missing lines
+```
+
+Mutation testing is opt-in and aimed at the invariant owners:
+
+```bash
+python3 -m pip install -e '.[dev,mutation]'
+make mutation                 # incremental; default minimum score 80%
+MUTMUT_CLEAN=1 make mutation  # rerun every mutant
+MUTMUT_MIN_SCORE=85 make mutation
+```
+
+Targets and the tests allowed to kill their mutants are configured in
+`[tool.mutmut]` in `pyproject.toml` (currently `config/policy.py` and
+`orchestrator/state_machine.py`). A survivor means a test gap: add the missing
+assertion or document why the mutant is equivalent. The current baseline is
+84.4% (190/225); raising it is always welcome. Mutation results are cached in
+`.mutmut/` and are not committed.
+
 ## 13-criteria matrix
 
 | # | Criterion | Primary evidence | Result |

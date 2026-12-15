@@ -23,6 +23,27 @@ def _opencode_job() -> dict[str, Any]:
     return _workflow()["jobs"]["opencode-smoke"]
 
 
+def test_mutation_job_is_opt_in_and_installs_the_mutation_extra() -> None:
+    job = _workflow()["jobs"]["mutation"]
+
+    assert job["if"] == "github.event_name == 'workflow_dispatch' && inputs.mutation"
+    assert job["timeout-minutes"] == 30
+    inputs = _workflow()[True]["workflow_dispatch"]["inputs"]
+    assert inputs["mutation"]["type"] == "boolean"
+    assert inputs["mutation"]["default"] is False
+    install = " ".join(step.get("run", "") for step in job["steps"])
+    assert ".[dev,mutation]" in install
+    assert "scripts/mutation.sh" in install
+
+
+def test_coverage_gate_is_enforced_in_integration() -> None:
+    job = _workflow()["jobs"]["integration"]
+    run_steps = " ".join(step.get("run", "") for step in job["steps"])
+
+    assert "--cov=devsandbox" in run_steps
+    assert "(unit or contract) or (integration and not docker)" in run_steps
+
+
 def test_flake_hunt_runs_on_schedule_and_workflow_dispatch() -> None:
     workflow = _workflow()
     job = workflow["jobs"]["flake-hunt"]
@@ -30,6 +51,7 @@ def test_flake_hunt_runs_on_schedule_and_workflow_dispatch() -> None:
     assert any(entry.get("cron") for entry in workflow[True]["schedule"])
     assert "github.event_name == 'schedule'" in job["if"]
     assert "github.event_name == 'workflow_dispatch'" in job["if"]
+    assert "inputs.flake_hunt" in job["if"]
     assert job["env"]["REPEAT"] == "3"
     run_steps = [step.get("run", "") for step in job["steps"]]
     assert any("scripts/flaky.sh" in step for step in run_steps)

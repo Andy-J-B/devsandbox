@@ -29,10 +29,13 @@ def test_check_all_script_is_executable() -> None:
 def test_makefile_runs_each_stage() -> None:
     assert "./scripts/check.sh" in _target("check")
     assert "integration and not docker" in _target("integration")
+    assert "--cov=devsandbox" in _target("coverage")
     assert "-m security" in _target("security")
     assert f"--deselect={SOAK_TARGET}" in _target("e2e")
     assert SOAK_TARGET in _target("soak")
     assert "./scripts/check-all.sh" in _target("check-all")
+    assert "./scripts/flaky.sh" in _target("flaky")
+    assert "./scripts/mutation.sh" in _target("mutation")
     assert "./scripts/drills.sh" in _target("drills")
 
 
@@ -47,11 +50,22 @@ def test_dry_run_lists_every_stage_and_the_soak_exclusion() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    for stage in ("check", "integration", "security", "e2e", "soak"):
+    for stage in ("check", "integration", "coverage", "security", "e2e", "soak"):
         assert re.search(rf"^==> \[{stage}\] ", result.stdout, flags=re.MULTILINE)
         assert re.search(rf"^{stage}\s+PASS", result.stdout, flags=re.MULTILINE)
     assert f"--deselect={SOAK_TARGET}" in result.stdout
     assert "dry run" in result.stdout
+
+
+def test_coverage_gate_and_mutation_targets_are_configured() -> None:
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+
+    assert "[tool.coverage.report]" in pyproject
+    assert "fail_under = 85" in pyproject
+    assert "[tool.mutmut]" in pyproject
+    assert "src/devsandbox/config/policy.py" in pyproject
+    assert "src/devsandbox/orchestrator/state_machine.py" in pyproject
+    assert os.access(ROOT / "scripts" / "mutation.sh", os.X_OK)
 
 
 def test_failed_stage_is_summarised_and_exits_nonzero(tmp_path: Path) -> None:

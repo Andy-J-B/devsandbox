@@ -41,6 +41,11 @@ dev = [
     "types-requests>=2.32.0",
     "pip-audit>=2.7.0,<3.0.0",
 ]
+# Mutation testing is opt-in and slow; install with `pip install -e '.[mutation]'`
+# before running `make mutation`.
+mutation = [
+    "mutmut>=3.10.0,<4.0.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -55,7 +60,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--durations=15"
 testpaths = ["tests"]
-norecursedirs = ["tests/fixtures", ".hypothesis", "mutants"]
+norecursedirs = ["tests/fixtures", ".hypothesis", ".mutmut", "mutants"]
 pythonpath = ["src", "."]
 markers = [
     "unit: fast tests with fakes and no external services",
@@ -89,6 +94,52 @@ python_version = "3.12"
 strict = true
 mypy_path = "src"
 packages = ["devsandbox"]
+
+[tool.coverage.run]
+source = ["devsandbox"]
+
+[tool.coverage.report]
+precision = 1
+show_missing = true
+skip_covered = true
+# The gate runs the non-Docker suite (`make coverage`); Docker/E2E tests are
+# layered on top locally via `make check-all`.  Raise this as coverage grows;
+# never lower it to make an unrelated change pass.
+fail_under = 85
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
+
+# Mutation testing is opt-in: `make mutation` mutates the invariant owners
+# below and checks that the fast suites kill the mutants.  Add a module here
+# when it gains pure, security-relevant logic; remove one if runtime becomes
+# unacceptable and document why.
+[tool.mutmut]
+source_paths = ["src/devsandbox"]
+only_mutate = [
+    "src/devsandbox/config/policy.py",
+    "src/devsandbox/orchestrator/state_machine.py",
+]
+mutants_dir = ".mutmut"
+# The mutant copy needs the pytest configuration (asyncio mode, markers).
+also_copy = ["pyproject.toml"]
+# Only the listed fast, dependency-free tests run for each mutant.  Keep this
+# list focused on the modules above; repo-wide tests are covered by make check.
+pytest_add_cli_args = ["-q", "-p", "no:randomly", "-x", "--no-header"]
+pytest_add_cli_args_test_selection = [
+    "tests/unit/test_config_policy.py",
+    "tests/unit/test_config_settings.py",
+    "tests/unit/test_orchestrator_state_machine.py",
+    "tests/unit/test_orchestrator_support.py",
+    "tests/unit/test_orchestrator_failures.py",
+    "tests/unit/test_orchestrator_acceptance.py",
+    "tests/unit/test_planner_graph_properties.py",
+    "tests/unit/test_validate_graph.py",
+    "tests/security/test_policy.py",
+]
+use_git_change_detection = false
 
 [project.scripts]
 devsandbox = "devsandbox.cli:main"

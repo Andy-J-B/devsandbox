@@ -24,6 +24,12 @@ check:
 flaky:
 	./scripts/flaky.sh
 
+coverage:
+	python3 -m pytest -q -m "(unit or contract) or (integration and not docker)" --cov=devsandbox --cov-report=term-missing --cov-report=xml
+
+mutation:
+	./scripts/mutation.sh
+
 security:
 	DEVSANDBOX_E2E=1 python3 -m pytest -q -m security
 

@@ -24,6 +24,14 @@ on:
         description: "Optional OpenAI-compatible base URL (for local/custom endpoints)"
         type: string
         default: ""
+      flake_hunt:
+        description: "Repeat the unit suite under random orders"
+        type: boolean
+        default: false
+      mutation:
+        description: "Run mutation testing (installs the mutation extra)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,7 +59,7 @@ jobs:
 
   flake-hunt:
     name: flake hunt (random order)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.flake_hunt)
     runs-on: ubuntu-latest
     env:
       REPEAT: "3"
@@ -111,8 +119,25 @@ jobs:
             echo "::error::PostgreSQL client ${client_major} is older than the postgres:16 service"
             exit 1
           fi
-      - name: integration
-        run: pytest -q -m "integration and not docker"
+      - name: integration + coverage gate
+        run: |
+          pytest -q -m "(unit or contract) or (integration and not docker)" \
+            --cov=devsandbox --cov-report=term-missing --cov-report=xml
+
+  mutation:
+    name: mutation testing (opt-in)
+    if: github.event_name == 'workflow_dispatch' && inputs.mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e '.[dev,mutation]'
+      - run: scripts/mutation.sh
 
   docker-e2e:
     name: docker + e2e + security

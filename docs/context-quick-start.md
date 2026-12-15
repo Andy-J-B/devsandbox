@@ -283,6 +283,8 @@ If you submitted a non-git directory, clone the mirror instead
 | Security | `make security` | Docker isolation, secrets, policy, hostile git |
 | E2E | `make e2e` | Real Docker + Git + PostgreSQL; excludes randomized soak |
 | Soak | `make soak` | Randomized crash/restart cycles (default 50) |
+| Coverage | `make coverage` | Non-Docker suite; enforces `fail_under = 85` |
+| Mutation | `make mutation` | Opt-in: `pip install -e '.[dev,mutation]'` first |
 | Full gate | `make check-all` | All stages with a pass/fail summary; non-zero on failure |
 | Flake hunt | `make flaky` | Repeats the unit suite under distinct random orders |
 | Drills | `make drills` | Opt-in Docker/PostgreSQL/disk/idle drills |
