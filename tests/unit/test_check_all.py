@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +60,7 @@ def test_dry_run_lists_every_stage_and_the_soak_exclusion() -> None:
 
 def test_coverage_gate_and_mutation_targets_are_configured() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    data = tomllib.loads(pyproject)
 
     assert "[tool.coverage.report]" in pyproject
     assert "fail_under = 85" in pyproject
@@ -66,6 +68,16 @@ def test_coverage_gate_and_mutation_targets_are_configured() -> None:
     assert "src/devsandbox/config/policy.py" in pyproject
     assert "src/devsandbox/orchestrator/state_machine.py" in pyproject
     assert os.access(ROOT / "scripts" / "mutation.sh", os.X_OK)
+
+    # CI installs these extras; the plugins alone are not enough because a
+    # clean job must be able to run `pytest --cov` and `mutmut`.
+    dev = data["project"]["optional-dependencies"]["dev"]
+    mutation = data["project"]["optional-dependencies"]["mutation"]
+    assert any(dependency.startswith("pytest-cov") for dependency in dev)
+    assert any(dependency.startswith("mutmut") for dependency in mutation)
+    assert any(dependency.startswith("pytest-randomly") for dependency in dev)
+    assert any(dependency.startswith("pytest-rerunfailures") for dependency in dev)
+    assert any(dependency.startswith("hypothesis") for dependency in dev)
 
 
 def test_failed_stage_is_summarised_and_exits_nonzero(tmp_path: Path) -> None:
